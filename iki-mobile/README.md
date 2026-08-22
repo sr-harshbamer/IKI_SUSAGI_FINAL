@@ -2,14 +2,67 @@
 
 A native Expo React-Native client that mirrors the Iki website (Live Guard,
 Voice Guard, Insights, About) with a **buzzer alert** whenever the scam score
-crosses `THREAT_LIMIT = 70`.
+crosses the configurable threshold.
 
 ## Susagi theme
 
 - White canvas, dark-gray primary text (`#111827`), teal accent (`#0D9488`)
-- Bottom-tab navigation: Live · Voice · Insights · About
+- Bottom-tab navigation: Live · Voice · Insights · About · Settings
 - Red freeze overlay + `⚠️ High-risk scam detected!` banner + short buzzer at
-  or above the threat threshold (fires once per crossing)
+  or above the threshold (fires once per crossing)
+
+## Feature map
+
+### Live Guard
+Mirrors the website: WebSocket to `${WS_BASE}/ws/live`, streamed messages,
+risk verdict panel, freeze overlay, escalation banner.
+
+### Voice Guard — raw PCM streaming
+Backend WebSocket `/api/ws/call-stream` uses Vosk `KaldiRecognizer` and
+expects continuous raw **16 kHz mono 16-bit little-endian PCM**.
+
+`src/hooks/useVoiceGuard.ts` picks the right implementation at runtime:
+
+- **Android (dev client)** — `react-native-live-audio-stream` yields native
+  PCM chunks as base64; they're decoded and shipped straight to the socket.
+- **iOS / fallback** — `expo-av` records LINEAR_PCM WAV segments, we read the
+  file via `expo-file-system`, strip the 44-byte header, and send raw PCM.
+
+> Android + **Expo Go** cannot load native modules, so it falls back to the
+> expo-av path — Android's MediaRecorder emits MPEG-4 by default which Vosk
+> can't decode. The hook detects this and surfaces a friendly banner asking
+> the user to run a dev client build (see below).
+
+### Buzzer alert + haptics
+`src/components/BuzzerAlert.tsx` watches the current score and the
+configured threshold. On upward crossings it:
+
+1. Fires `Haptics.notificationAsync(Error)` followed by a heavy impact
+   pulse — silent phones still buzz.
+2. Plays `assets/buzzer.mp3` once via `expo-av`.
+3. Renders the `⚠️ High-risk scam detected!` banner.
+4. The parent screen keeps the red `FreezeOverlay` shown.
+
+A `useRef` guard prevents repeat plays while the score stays above the limit.
+
+### Configurable threshold
+`src/context/SettingsContext.tsx` stores `threatLimit` (30–95) in
+`AsyncStorage`; the Settings tab lets users nudge by ±5, jump to presets
+(50/60/70/80/90), or reset to the default of 70. All threshold-aware
+components (`BuzzerAlert`, `RiskVerdictPanel`, `LiveGuardScreen`,
+`VoiceGuardScreen`) subscribe via `useSettings()`.
+
+### Share to Iki
+`src/components/ShareIntentGate.tsx` bridges the OS share sheet into
+Live Guard:
+
+- **URL scheme** (works in Expo Go too) —
+  `iki://live?text=<url-encoded-message>`. `expo-linking` catches both
+  cold-start and warm URLs.
+- **System share sheet** (dev client / production build) — `expo-share-intent`
+  plugin registers a `text/plain` `SEND` intent filter on Android and a
+  Share Extension on iOS. Any shared text is pushed into a
+  `SharedTextContext` buffer; Live Guard's composer prefills on mount.
 
 ## Run locally
 
@@ -29,52 +82,41 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 # 3. Run the app
 cd iki-mobile
 yarn install
-npx expo start   # scan the QR code from Expo Go
+npx expo start            # scan the QR code from Expo Go (limited: no PCM on Android,
+                          # no share-sheet — deep links work)
 ```
 
 Test flow:
 
 - **Live Guard** — type suspicious messages; watch score, risk bar, freeze
-  overlay, and buzzer trigger at score ≥ 70.
-- **Voice Guard** — grant mic permission; speak; the app streams raw 16 kHz
-  mono PCM to `/api/ws/call-stream`; transcript, score, and buzzer update
-  live.
-- **Insights / About** — mirrors the website content.
+  overlay, and buzzer trigger at score ≥ your configured threshold.
+- **Voice Guard** — grant mic permission; speak; iOS streams raw PCM
+  natively, Android requires a dev client.
+- **Settings** — nudge the threshold; go back to Live/Voice and confirm the
+  banner/buzzer trigger points shifted.
+- **Share to Iki** — from any other app, share a piece of text into Iki;
+  Live Guard's composer prefills with it. Or open a deep link like
+  `iki://live?text=Congrats%20you%20won`.
 
-## Voice Guard audio contract
+## Dev-client build (Android PCM + share sheet)
 
-The backend WebSocket `/api/ws/call-stream` uses Vosk `KaldiRecognizer` and
-expects continuous raw **16 kHz mono 16-bit little-endian PCM**.
+`react-native-live-audio-stream` and `expo-share-intent` both need native
+code, so they only work in a dev client — not in Expo Go.
 
-Implementation (`src/hooks/useVoiceGuard.ts`):
+```
+npm install -g eas-cli
+eas login
+eas build --profile development --platform android   # or ios
+# Install the resulting APK/IPA, then:
+npx expo start --dev-client
+```
 
-1. `expo-av` records 1.5 s segments in `LINEAR_PCM` WAV format.
-2. Each segment is read via `expo-file-system` as base64, decoded to a
-   `Uint8Array`, and the 44-byte RIFF/WAVE header is stripped.
-3. Remaining raw PCM bytes are shipped as a binary WebSocket frame.
-
-> ⚠️ **Android + Expo Go caveat**: Android's stock MediaRecorder in Expo Go
-> cannot emit raw PCM — it produces an MPEG-4 container Vosk cannot decode.
-> The hook detects this and surfaces a friendly banner. For Android
-> production use, build a dev client with a native PCM recorder module (e.g.
-> `react-native-live-audio-stream`) or run on iOS/Simulator, where LINEAR_PCM
-> is native.
-
-## Buzzer alert
-
-`src/components/BuzzerAlert.tsx` watches the current score. When it crosses
-`THREAT_LIMIT = 70` from below, it:
-
-1. Plays `assets/buzzer.mp3` once via `expo-av`.
-2. Renders the `⚠️ High-risk scam detected!` banner (styled from
-   `ErrorBanner`).
-3. Leaves the red `FreezeOverlay` from the parent screen in place.
-
-A `useRef` guard prevents repeat plays while the score stays above the limit.
+`eas.json` ships with a `development` profile pre-wired for internal
+distribution and a `EXPO_PUBLIC_API_URL` placeholder — swap that in your
+own EAS config or override at build time (`--env`).
 
 ## Production build
 
 ```
-eas build --platform all
-# or per-platform: eas build --platform android / ios
+eas build --profile production --platform all
 ```

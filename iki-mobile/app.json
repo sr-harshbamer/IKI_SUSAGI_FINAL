@@ -2,13 +2,45 @@
   "expo": {
     "name": "Iki",
     "slug": "iki-mobile",
+    "scheme": "iki",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/susagi-icon.png",
     "splash": { "image": "./assets/susagi-logo.png", "resizeMode": "contain", "backgroundColor": "#FFFFFF" },
     "assetBundlePatterns": ["**/*", "assets/buzzer.mp3"],
-    "android": { "permissions": ["RECORD_AUDIO"] },
-    "ios": { "supportsTablet": true, "infoPlist": { "NSMicrophoneUsageDescription": "Needed for Voice Guard scam detection" } },
+    "android": {
+      "permissions": ["RECORD_AUDIO", "VIBRATE"],
+      "package": "app.iki.mobile",
+      "intentFilters": [
+        {
+          "action": "SEND",
+          "category": ["DEFAULT"],
+          "data": [{ "mimeType": "text/plain" }]
+        },
+        {
+          "action": "VIEW",
+          "category": ["DEFAULT", "BROWSABLE"],
+          "data": [{ "scheme": "iki" }]
+        }
+      ]
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.iki.mobile",
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "Needed for Voice Guard scam detection",
+        "CFBundleURLTypes": [{ "CFBundleURLSchemes": ["iki"] }]
+      }
+    },
+    "plugins": [
+      [
+        "expo-share-intent",
+        {
+          "iosActivationRules": { "NSExtensionActivationSupportsText": true, "NSExtensionActivationSupportsWebURLWithMaxCount": 1 },
+          "androidIntentFilters": ["text/*"]
+        }
+      ]
+    ],
     "web": { "bundler": "metro" }
   }
 }

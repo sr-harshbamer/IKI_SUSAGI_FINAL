@@ -6,17 +6,17 @@ import { WS_BASE } from "../utils/api";
 
 /**
  * Voice Guard streaming hook.
- * Backend contract: /api/ws/call-stream expects continuous raw 16 kHz mono
- * 16-bit little-endian PCM chunks over a binary WebSocket (see Vosk
- * KaldiRecognizer.AcceptWaveform in backend/app/main.py).
  *
- * Implementation:
- *   - iOS records LINEAR_PCM directly into a .wav container (44-byte header
- *     that we strip before sending, yielding raw PCM frames Vosk can consume).
- *   - Android: expo-av can't emit LINEAR_PCM natively, so we still stream but
- *     surface a friendly error if the segment isn't a WAV/RIFF container.
- *     Ship a native PCM recorder module (or a dev-client build) for Android
- *     production use.
+ * Backend contract: /api/ws/call-stream expects continuous raw 16 kHz mono
+ * 16-bit little-endian PCM chunks over a binary WebSocket (Vosk
+ * KaldiRecognizer.AcceptWaveform).
+ *
+ * Two implementations, chosen at runtime:
+ *   - Android (dev client): `react-native-live-audio-stream` yields native
+ *     PCM chunks as base64 -> streamed with no header. Works in any dev
+ *     client build; **not available in Expo Go** (native module).
+ *   - iOS / fallback: `expo-av` records LINEAR_PCM WAV segments, we read the
+ *     file, strip the 44-byte RIFF/WAVE header, and stream the raw PCM.
  */
 export type VoiceState = {
   connected: boolean;
@@ -71,7 +71,8 @@ const recordingOptions: Audio.RecordingOptions = {
   },
 };
 
-// Convert base64 -> Uint8Array without pulling in a dependency.
+// Base64 -> Uint8Array. Uses atob when present, falls back to a manual
+// decoder so this works under any Hermes/JSC environment.
 function base64ToBytes(b64: string): Uint8Array {
   const decode = (globalThis as any).atob as ((s: string) => string) | undefined;
   if (decode) {
@@ -80,7 +81,6 @@ function base64ToBytes(b64: string): Uint8Array {
     for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
     return out;
   }
-  // Fallback: manual base64 decoder (RN sometimes lacks atob under Hermes web debug).
   const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
   const lookup = new Uint8Array(128);
   for (let i = 0; i < chars.length; i += 1) lookup[chars.charCodeAt(i)] = i;
@@ -113,11 +113,32 @@ function levelFor(score: number): string {
   return "Safe";
 }
 
+// Lazy-load the native PCM streamer so Expo Go on Android doesn't crash at
+// import time — the module simply isn't there in Expo Go. If require fails
+// we fall back to the expo-av chunked path.
+type LiveAudioStreamModule = {
+  init: (opts: { sampleRate: number; channels: number; bitsPerSample: number; audioSource: number; bufferSize: number }) => void;
+  start: () => void;
+  stop: () => Promise<string> | void;
+  on: (event: "data", listener: (b64: string) => void) => void;
+};
+function loadLiveAudioStream(): LiveAudioStreamModule | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const mod = require("react-native-live-audio-stream");
+    return (mod && (mod.default || mod)) as LiveAudioStreamModule;
+  } catch {
+    return null;
+  }
+}
+
 export default function useVoiceGuard() {
   const [state, setState] = useState(initial);
   const ws = useRef<WebSocket | null>(null);
   const recording = useRef<Audio.Recording | null>(null);
   const stopped = useRef(true);
+  const nativeStreamer = useRef<LiveAudioStreamModule | null>(null);
+  const usingNative = useRef(false);
 
   const streamCurrentSegment = useCallback(async () => {
     const rec = recording.current;
@@ -134,23 +155,20 @@ export default function useVoiceGuard() {
       const b64 = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 });
       const bytes = base64ToBytes(b64);
       if (!isRiffWav(bytes)) {
-        // Android's MediaRecorder emitted a compressed container (m4a/3gp) —
-        // Vosk cannot consume this. Surface an actionable error once, then bail.
         setState((s) =>
           s.error
             ? s
-            : { ...s, error: "This device cannot capture raw PCM in Expo Go. Build a dev client or run on iOS to use Voice Guard." },
+            : { ...s, error: "This device cannot capture raw PCM in Expo Go. Build a dev client (Android) or run on iOS." },
         );
         return;
       }
       const pcm = bytes.subarray(WAV_HEADER_BYTES);
       if (pcm.byteLength === 0) return;
-      // Copy into a fresh ArrayBuffer so WebSocket.send doesn't ship the surrounding buffer.
       const payload = new Uint8Array(pcm.byteLength);
       payload.set(pcm);
       ws.current.send(payload.buffer);
     } catch {
-      /* segment lost — next tick will send the following one */
+      /* segment lost — next tick sends the following one */
     } finally {
       try {
         await FileSystem.deleteAsync(uri, { idempotent: true });
@@ -167,7 +185,7 @@ export default function useVoiceGuard() {
     recording.current = next;
   }, []);
 
-  const runLoop = useCallback(async () => {
+  const runExpoAvLoop = useCallback(async () => {
     while (!stopped.current && ws.current?.readyState === WebSocket.OPEN) {
       try {
         await startSegment();
@@ -181,6 +199,22 @@ export default function useVoiceGuard() {
     }
   }, [startSegment, streamCurrentSegment]);
 
+  const startNativeStream = useCallback((streamer: LiveAudioStreamModule) => {
+    // 6 = MediaRecorder.AudioSource.VOICE_RECOGNITION on Android; robust
+    // against noise cancellation systems that would otherwise chop Vosk's
+    // input. Buffer size ~ 2048 gives ~64 ms latency at 16 kHz mono 16-bit.
+    streamer.init({ sampleRate: SAMPLE_RATE, channels: 1, bitsPerSample: 16, audioSource: 6, bufferSize: 2048 });
+    streamer.on("data", (b64) => {
+      if (ws.current?.readyState !== WebSocket.OPEN) return;
+      const bytes = base64ToBytes(b64);
+      if (bytes.byteLength === 0) return;
+      const payload = new Uint8Array(bytes.byteLength);
+      payload.set(bytes);
+      ws.current.send(payload.buffer);
+    });
+    streamer.start();
+  }, []);
+
   const start = useCallback(async () => {
     try {
       const permission = await Audio.requestPermissionsAsync();
@@ -191,13 +225,32 @@ export default function useVoiceGuard() {
         staysActiveInBackground: false,
         shouldDuckAndroid: true,
       });
+
+      // Prefer the native PCM streamer on Android when a dev client is
+      // available; otherwise fall back to the expo-av file-chunk path.
+      let streamer: LiveAudioStreamModule | null = null;
+      if (Platform.OS === "android") {
+        streamer = loadLiveAudioStream();
+      }
+
       const socket = new WebSocket(`${WS_BASE}/api/ws/call-stream`);
       ws.current = socket;
       socket.binaryType = "arraybuffer";
       socket.onopen = () => {
         setState((s) => ({ ...s, connected: true, recording: true, error: null }));
         stopped.current = false;
-        runLoop();
+        if (streamer) {
+          nativeStreamer.current = streamer;
+          usingNative.current = true;
+          try {
+            startNativeStream(streamer);
+          } catch (e) {
+            setState((s) => ({ ...s, error: e instanceof Error ? e.message : "Native audio streamer failed." }));
+          }
+        } else {
+          usingNative.current = false;
+          runExpoAvLoop();
+        }
       };
       socket.onmessage = (event) => {
         try {
@@ -232,10 +285,18 @@ export default function useVoiceGuard() {
     } catch (e) {
       setState((s) => ({ ...s, error: e instanceof Error ? e.message : "Microphone could not start." }));
     }
-  }, [runLoop]);
+  }, [runExpoAvLoop, startNativeStream]);
 
   const stop = useCallback(async () => {
     stopped.current = true;
+    if (usingNative.current && nativeStreamer.current) {
+      try {
+        await Promise.resolve(nativeStreamer.current.stop());
+      } catch {
+        /* ignore */
+      }
+      usingNative.current = false;
+    }
     const rec = recording.current;
     recording.current = null;
     if (rec) {
@@ -258,6 +319,13 @@ export default function useVoiceGuard() {
   useEffect(
     () => () => {
       stopped.current = true;
+      if (usingNative.current && nativeStreamer.current) {
+        try {
+          nativeStreamer.current.stop();
+        } catch {
+          /* ignore */
+        }
+      }
       recording.current?.stopAndUnloadAsync().catch(() => undefined);
       recording.current = null;
       ws.current?.close();
@@ -266,10 +334,9 @@ export default function useVoiceGuard() {
     [],
   );
 
-  // Platform hint surfaced for the screen to render if useful.
   const platformNote =
-    Platform.OS === "android"
-      ? "Android in Expo Go can't emit raw PCM — use iOS or a dev client build for full accuracy."
+    Platform.OS === "android" && !loadLiveAudioStream()
+      ? "Android in Expo Go can't emit raw PCM. Build a dev client with the native PCM streamer for full accuracy."
       : null;
 
   return { ...state, start, stop, reset, platformNote };

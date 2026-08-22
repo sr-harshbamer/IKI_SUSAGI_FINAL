@@ -6,7 +6,7 @@ functional Expo React-Native app that reproduces the current website
 features (Live Guard, Voice Guard, Insights, About, risk bar, freeze
 overlay, error handling). Add one new feature: a **BuzzerAlert** that plays
 a short buzzer sound and shows a warning banner when the scam score
-reaches `THREAT_LIMIT = 70`.
+reaches the threat limit.
 
 ## Architecture
 
@@ -15,33 +15,45 @@ reaches `THREAT_LIMIT = 70`.
 ├── backend/                 # existing FastAPI (Iki) — CORS enabled for mobile
 │   └── app/main.py          # ws /ws/live and /api/ws/call-stream
 ├── frontend/                # existing Next.js site (unchanged)
-└── iki-mobile/              # NEW Expo React-Native TypeScript app
-    ├── App.tsx
-    ├── app.json             # RECORD_AUDIO + NSMicrophoneUsageDescription
-    ├── package.json         # expo, expo-av, expo-file-system, react-navigation
+└── iki-mobile/              # Expo React-Native TypeScript app
+    ├── App.tsx              # wraps Settings + SharedText providers +
+    │                        # ShareIntentGate around AppNavigator
+    ├── app.json             # RECORD_AUDIO + VIBRATE + NSMicrophoneUsage +
+    │                        # iki:// scheme + text/plain SEND intent +
+    │                        # expo-share-intent plugin
+    ├── eas.json             # dev-client / preview / production build
+    │                        # profiles for EAS
+    ├── package.json         # expo, expo-av, expo-file-system, expo-haptics,
+    │                        # expo-linking, expo-share-intent,
+    │                        # react-native-live-audio-stream, react-navigation
     ├── assets/              # susagi-logo.png, susagi-icon.png, buzzer.mp3
     └── src/
         ├── components/      # BuzzerAlert, ErrorBanner, RiskVerdictPanel,
-        │                    # MessageList, FreezeOverlay
-        ├── hooks/           # useLiveGuard, useVoiceGuard
-        ├── navigation/      # AppNavigator (native stack + bottom tabs)
-        ├── screens/         # LiveGuard, VoiceGuard, Insights, About
-        └── utils/           # api, theme (Susagi theme + THREAT_LIMIT)
+        │                    # MessageList, FreezeOverlay, ShareIntentGate
+        ├── context/         # SettingsContext (threat limit), SharedTextContext
+        ├── hooks/           # useLiveGuard, useVoiceGuard (Android native
+        │                    # PCM + iOS expo-av fallback)
+        ├── navigation/      # AppNavigator (5-tab bottom bar + deep links)
+        ├── screens/         # LiveGuard, VoiceGuard, Insights, About,
+        │                    # Settings
+        └── utils/           # api, theme
 ```
 
 ## User personas
 - Everyday user unsure whether an SMS / DM / voice call is a scam.
-- Runs Iki on Expo Go on their own phone; wants an audible + visual alarm
-  the moment risk crosses the threshold.
+- Wants to tune how aggressive the alarm is.
+- Wants to share suspicious text into Iki from any other app.
 
 ## Core requirements (static)
-- Susagi minimal theme (white bg, dark-gray text, teal accent, existing
-  logos for splash/icon).
-- Bottom-tab navigation: Live · Voice · Insights · About.
+- Susagi minimal theme (white bg, dark-gray text, teal accent).
+- Bottom-tab navigation: Live · Voice · Insights · About · Settings.
 - Real-time WebSockets to backend for both guards.
-- Buzzer + warning banner + freeze overlay when score ≥ 70 (fires **once**
-  per crossing, guarded by `useRef`).
-- No feature additions beyond the buzzer requirement.
+- Buzzer + warning banner + freeze overlay when score ≥ configured
+  threshold (fires **once** per crossing, guarded by `useRef`).
+- Haptics fire alongside the buzzer for silent phones.
+- User-tunable threshold persisted in AsyncStorage (range 30–95).
+- OS share sheet + `iki://` deep links route into Live Guard with the
+  incoming text prefilled in the composer.
 
 ## What's been implemented
 - **2026-01** — Expo project scaffold (`iki-mobile`), Susagi theme,
@@ -49,42 +61,56 @@ reaches `THREAT_LIMIT = 70`.
   middleware on FastAPI.
 - **2026-01** — Voice Guard rewritten to use `expo-av` LINEAR_PCM WAV
   recording + `expo-file-system` base64 read + 44-byte header strip so
-  raw 16 kHz mono PCM is streamed over `/api/ws/call-stream` (matches
-  Vosk's contract). Dropped `react-native-audio-recorder-player`.
-- **2026-01** — Android-in-Expo-Go PCM limitation is detected and
-  surfaced as an actionable banner (`platformNote`).
-- **2026-01** — README with end-to-end run/build instructions.
+  raw 16 kHz mono PCM is streamed over `/api/ws/call-stream`.
+- **2026-01** — Buzzer haptics: `expo-haptics` fires an Error
+  notification + heavy impact pulse alongside the buzzer sound.
+- **2026-01** — Android native PCM path: `react-native-live-audio-stream`
+  is lazy-required in `useVoiceGuard`; when a dev client is present the
+  hook uses it, otherwise it falls back to expo-av. `eas.json` ships with
+  a `development` profile for dev-client builds.
+- **2026-01** — Configurable threshold: `SettingsContext` persists
+  `threatLimit` (30–95) in AsyncStorage. New Settings tab exposes ±5
+  steppers, preset chips (50/60/70/80/90), and a reset-to-default action.
+  `BuzzerAlert`, `RiskVerdictPanel`, `LiveGuardScreen`, and
+  `VoiceGuardScreen` all read `threatLimit` from context.
+- **2026-01** — Share to Iki: `iki://` scheme + `text/plain` SEND intent
+  filter in `app.json`, `expo-share-intent` plugin registered.
+  `ShareIntentGate` (`src/components/ShareIntentGate.tsx`) lazily requires
+  `expo-share-intent` (so Expo Go doesn't crash) and layers `expo-linking`
+  URL parsing on top. Any incoming text lands in `SharedTextContext` and
+  Live Guard's composer prefills on mount.
 
 ## Prioritized backlog
 
-### P0 (must-have) — done
-- [x] Buzzer + warning banner + freeze overlay at score ≥ 70
+### P0 — done
+- [x] Buzzer + warning banner + freeze overlay at score ≥ threshold
 - [x] Live Guard WS parity with website
-- [x] Voice Guard streams raw PCM Vosk can consume
+- [x] Voice Guard streams raw PCM (iOS + Android dev client)
+- [x] Configurable threshold with persistent storage
+- [x] Haptics alongside buzzer
+- [x] OS share sheet + deep link into Live Guard
 
-### P1 (should-have)
-- [ ] Android dev-client build with a native PCM recorder module for full
-  Android parity outside iOS.
-- [ ] Pin `numpy` in `/app/backend/requirements.txt` to `>=1.26,<2.0` to
-  avoid the historic `numpy==2.5.2` install failure. *(User asked to defer.)*
-- [ ] Configurable `THREAT_LIMIT` from a settings screen.
+### P1
+- [ ] Pin `numpy` in `/app/backend/requirements.txt` to `>=1.26,<2.0`.
+- [ ] Automated Detox / Maestro flow that flips the threshold, injects a
+  synthetic high-score message, and asserts the banner + freeze overlay
+  render together.
+- [ ] Native iOS Share Extension polish (icon, group identifier).
 
-### P2 (nice-to-have)
-- [ ] Haptics + vibration alongside the buzzer.
-- [ ] Screenshot / share-to-Iki system share-sheet handler.
-- [ ] Offline history cache via `AsyncStorage`.
+### P2
+- [ ] Offline history cache via `AsyncStorage` on Insights.
+- [ ] Multi-preset threshold profiles (Family / Solo / Aggressive).
+- [ ] Localised copy for high-priority markets.
 
 ## Next tasks
-1. User configures `EXPO_PUBLIC_API_URL` to their LAN backend host and runs
-   `npx expo start`.
-2. On iOS device or Simulator, verify:
-   - Live Guard: buzzer + banner at score ≥ 70
-   - Voice Guard: mic permission → speak → transcription arrives, score
-     updates, buzzer fires when threshold is crossed.
-3. When ready for Android production, build a dev client with a native
-   PCM streamer module.
+1. User configures `EXPO_PUBLIC_API_URL` to their LAN backend host.
+2. iOS or Expo Go smoke test: Live Guard buzzer + banner + freeze at
+   score ≥ configured threshold; deep link `iki://live?text=...` prefills.
+3. Android dev client build via `eas build --profile development
+   --platform android` to unlock native PCM streaming and the system
+   share sheet.
 
 ## Testing status
 - TypeScript project compiles clean (`tsc --noEmit`).
-- Live end-to-end runtime testing deferred (per user choice) — mobile
-  needs to run on user's own device/Simulator against their LAN backend.
+- Live end-to-end runtime testing deferred — mobile needs to run on the
+  user's own device/Simulator against their LAN backend.
