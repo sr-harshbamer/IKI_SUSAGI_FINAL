@@ -5,6 +5,7 @@ const THRESHOLD_KEY = "iki:threat-limit";
 const REDACTION_MODE_KEY = "iki:redaction-mode";
 const LEGACY_REDACT_KEY = "iki:redact-transcript"; // migrated on first read
 const VOICE_AUTO_STOP_KEY = "iki:voice-auto-stop-seconds";
+const BACKGROUND_LISTENING_KEY = "iki:background-listening";
 const DEFAULT_THRESHOLD = 70;
 const MIN_THRESHOLD = 30;
 const MAX_THRESHOLD = 95;
@@ -34,9 +35,11 @@ type SettingsContextValue = {
   defaultThreshold: number;
   redactionMode: RedactionMode;
   voiceAutoStopSeconds: VoiceAutoStopSeconds;
+  backgroundListening: boolean;
   setThreatLimit: (value: number) => Promise<void>;
   setRedactionMode: (value: RedactionMode) => Promise<void>;
   setVoiceAutoStopSeconds: (value: VoiceAutoStopSeconds) => Promise<void>;
+  setBackgroundListening: (value: boolean) => Promise<void>;
   loaded: boolean;
 };
 
@@ -47,17 +50,19 @@ export function SettingsProvider({ children }: React.PropsWithChildren) {
   const [redactionMode, setRedactionModeState] = useState<RedactionMode>(DEFAULT_REDACTION_MODE);
   const [voiceAutoStopSeconds, setVoiceAutoStopSecondsState] =
     useState<VoiceAutoStopSeconds>(DEFAULT_VOICE_AUTO_STOP);
+  const [backgroundListening, setBackgroundListeningState] = useState<boolean>(false);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     let alive = true;
     (async () => {
       try {
-        const [rawThreshold, rawMode, legacyRedact, rawAutoStop] = await Promise.all([
+        const [rawThreshold, rawMode, legacyRedact, rawAutoStop, rawBg] = await Promise.all([
           AsyncStorage.getItem(THRESHOLD_KEY),
           AsyncStorage.getItem(REDACTION_MODE_KEY),
           AsyncStorage.getItem(LEGACY_REDACT_KEY),
           AsyncStorage.getItem(VOICE_AUTO_STOP_KEY),
+          AsyncStorage.getItem(BACKGROUND_LISTENING_KEY),
         ]);
         if (!alive) return;
         const parsed = rawThreshold !== null ? Number(rawThreshold) : NaN;
@@ -68,7 +73,6 @@ export function SettingsProvider({ children }: React.PropsWithChildren) {
         if (mode) {
           setRedactionModeState(mode);
         } else if (legacyRedact !== null) {
-          // Migrate the old boolean toggle → new tri-state.
           const migrated: RedactionMode = legacyRedact === "1" ? "balanced" : "off";
           setRedactionModeState(migrated);
           AsyncStorage.setItem(REDACTION_MODE_KEY, migrated).catch(() => undefined);
@@ -76,6 +80,7 @@ export function SettingsProvider({ children }: React.PropsWithChildren) {
         }
         const autoStop = coerceAutoStop(rawAutoStop);
         if (autoStop !== null) setVoiceAutoStopSecondsState(autoStop);
+        if (rawBg !== null) setBackgroundListeningState(rawBg === "1");
       } catch {
         /* best effort */
       } finally {
@@ -115,6 +120,15 @@ export function SettingsProvider({ children }: React.PropsWithChildren) {
     }
   }, []);
 
+  const setBackgroundListening = useCallback(async (value: boolean) => {
+    setBackgroundListeningState(value);
+    try {
+      await AsyncStorage.setItem(BACKGROUND_LISTENING_KEY, value ? "1" : "0");
+    } catch {
+      /* best effort */
+    }
+  }, []);
+
   const value = useMemo<SettingsContextValue>(
     () => ({
       threatLimit,
@@ -123,12 +137,24 @@ export function SettingsProvider({ children }: React.PropsWithChildren) {
       defaultThreshold: DEFAULT_THRESHOLD,
       redactionMode,
       voiceAutoStopSeconds,
+      backgroundListening,
       setThreatLimit,
       setRedactionMode,
       setVoiceAutoStopSeconds,
+      setBackgroundListening,
       loaded,
     }),
-    [threatLimit, redactionMode, voiceAutoStopSeconds, setThreatLimit, setRedactionMode, setVoiceAutoStopSeconds, loaded],
+    [
+      threatLimit,
+      redactionMode,
+      voiceAutoStopSeconds,
+      backgroundListening,
+      setThreatLimit,
+      setRedactionMode,
+      setVoiceAutoStopSeconds,
+      setBackgroundListening,
+      loaded,
+    ],
   );
 
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>;

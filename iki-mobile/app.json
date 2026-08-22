@@ -9,7 +9,14 @@
     "splash": { "image": "./assets/susagi-logo.png", "resizeMode": "contain", "backgroundColor": "#FFFFFF" },
     "assetBundlePatterns": ["**/*", "assets/buzzer.mp3"],
     "android": {
-      "permissions": ["RECORD_AUDIO", "VIBRATE"],
+      "permissions": [
+        "RECORD_AUDIO",
+        "VIBRATE",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_MICROPHONE",
+        "POST_NOTIFICATIONS",
+        "WAKE_LOCK"
+      ],
       "package": "app.iki.mobile",
       "intentFilters": [
         {
@@ -29,6 +36,7 @@
       "bundleIdentifier": "app.iki.mobile",
       "infoPlist": {
         "NSMicrophoneUsageDescription": "Needed for Voice Guard scam detection",
+        "UIBackgroundModes": ["audio"],
         "CFBundleURLTypes": [{ "CFBundleURLSchemes": ["iki"] }]
       }
     },
@@ -39,6 +47,10 @@
           "iosActivationRules": { "NSExtensionActivationSupportsText": true, "NSExtensionActivationSupportsWebURLWithMaxCount": 1 },
           "androidIntentFilters": ["text/*"]
         }
+      ],
+      [
+        "expo-notifications",
+        { "color": "#0D9488" }
       ]
     ],
     "web": { "bundler": "metro" }

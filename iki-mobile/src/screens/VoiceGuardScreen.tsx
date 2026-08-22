@@ -83,6 +83,11 @@ export default function VoiceGuardScreen() {
               Auto-stops in {autoStopRemaining}s if the call stays quiet
             </Text>
           )}
+          {voice.recording && voice.backgroundEnabled && (
+            <Text testID="voice-background-status" style={s.background}>
+              {voice.backgroundActive ? "🌙 Listening in background" : "Ready to keep listening when you leave the app"}
+            </Text>
+          )}
           <Pressable
             testID="voice-mic-button"
             accessibilityLabel={voice.recording ? "Stop microphone" : "Start microphone"}
@@ -142,6 +147,7 @@ export default function VoiceGuardScreen() {
 const s = StyleSheet.create({
   connection: { color: colors.ink, fontSize: 22, fontWeight: "700", marginVertical: 16 },
   autoStop: { color: colors.muted, fontSize: 12, fontWeight: "600", marginTop: -8, marginBottom: 10 },
+  background: { color: colors.teal, fontSize: 12, fontWeight: "700", marginTop: -6, marginBottom: 10 },
   transcript: { color: colors.ink, fontSize: 16, lineHeight: 24, marginTop: 12 },
   transcriptHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   redactStatus: { color: colors.muted, fontSize: 11, fontWeight: "700", letterSpacing: 0.5 },

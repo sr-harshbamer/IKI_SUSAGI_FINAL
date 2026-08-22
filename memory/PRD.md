@@ -109,13 +109,21 @@ limit.
 - **2026-01** — Voice Auto-Stop: `SettingsContext` adds
   `voiceAutoStopSeconds` (0 / 30 / 60 / 120, default 30) persisted in
   AsyncStorage. `useVoiceGuard` arms an idle timer at recording start
-  and re-arms it on every non-empty transcript event (the backend only
-  emits `transcript` when Vosk hears words, so this is a true speech-
-  activity signal). Preference changes mid-recording re-arm or clear
-  the timer immediately. Hook exposes `autoStopAt` for the UI; Voice
-  Guard shows "Auto-stops in Xs if the call stays quiet" ticking once
-  per second. Settings screen has an Off / 30s / 60s / 2m segmented
-  control with a live hint.
+  and re-arms it on every non-empty transcript event. Hook exposes
+  `autoStopAt` for the UI countdown.
+- **2026-01** — Background Voice Guard: `SettingsContext` adds
+  `backgroundListening` (default off, persisted). New
+  `utils/backgroundService.ts` starts a low-importance sticky
+  notification (`expo-notifications`) + keep-awake tag
+  (`expo-keep-awake`) so the OS treats Iki as foreground work while
+  minimised. `useVoiceGuard` listens on `AppState`; on background
+  while recording it starts the service, on foreground / stop / toggle-
+  off it tears it down. `Audio.setAudioModeAsync({ staysActiveInBackground })`
+  now honours the toggle so iOS keeps the mic hot. app.json declares
+  the iOS `UIBackgroundModes: ["audio"]` entitlement and Android
+  `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`,
+  `POST_NOTIFICATIONS`, and `WAKE_LOCK` permissions. Voice Guard shows
+  a 🌙 status line while background listening is active.
 - **2026-01** — Weekly Safety Digest: `DigestContext` stores triggered
   events (source, score, category, senderId, buzzer, ts) in
   AsyncStorage, keeps a two-week rolling buffer (max 200 events), and
@@ -140,6 +148,7 @@ limit.
 - [x] Copy Transcript (`expo-clipboard`, "Copied ✓" feedback)
 - [x] Silent Test Alert (Settings-launched modal reusing the real buzzer stack)
 - [x] Voice Auto-Stop (idle timer resets on speech; 0/30/60/120 s)
+- [x] Background Voice Guard (iOS UIBackgroundModes + Android FG service notification)
 
 ### P1
 - [ ] Pin `numpy` in `/app/backend/requirements.txt` to `>=1.26,<2.0`.

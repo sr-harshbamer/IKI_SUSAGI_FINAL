@@ -1,8 +1,9 @@
 import { Audio } from "expo-av";
 import * as FileSystem from "expo-file-system";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Platform } from "react-native";
+import { AppState, AppStateStatus, Platform } from "react-native";
 import { useSettings } from "../context/SettingsContext";
+import { startBackgroundListening, stopBackgroundListening } from "../utils/backgroundService";
 import { WS_BASE } from "../utils/api";
 
 /**
@@ -135,8 +136,9 @@ function loadLiveAudioStream(): LiveAudioStreamModule | null {
 
 export default function useVoiceGuard() {
   const [state, setState] = useState(initial);
-  const { voiceAutoStopSeconds } = useSettings();
+  const { voiceAutoStopSeconds, backgroundListening } = useSettings();
   const [autoStopAt, setAutoStopAt] = useState<number | null>(null);
+  const [backgroundActive, setBackgroundActive] = useState(false);
   const ws = useRef<WebSocket | null>(null);
   const recording = useRef<Audio.Recording | null>(null);
   const stopped = useRef(true);
@@ -145,6 +147,8 @@ export default function useVoiceGuard() {
   const autoStopMs = voiceAutoStopSeconds * 1000;
   const autoStopMsRef = useRef(autoStopMs);
   autoStopMsRef.current = autoStopMs;
+  const backgroundListeningRef = useRef(backgroundListening);
+  backgroundListeningRef.current = backgroundListening;
   const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const clearIdleTimer = useCallback(() => {
@@ -254,7 +258,7 @@ export default function useVoiceGuard() {
       await Audio.setAudioModeAsync({
         allowsRecordingIOS: true,
         playsInSilentModeIOS: true,
-        staysActiveInBackground: false,
+        staysActiveInBackground: backgroundListeningRef.current,
         shouldDuckAndroid: true,
       });
 
@@ -332,6 +336,9 @@ export default function useVoiceGuard() {
   const stop = useCallback(async () => {
     stopped.current = true;
     clearIdleTimer();
+    // Best-effort: undo the sticky notification / keep-awake if we set it.
+    stopBackgroundListening().catch(() => undefined);
+    setBackgroundActive(false);
     if (usingNative.current && nativeStreamer.current) {
       try {
         await Promise.resolve(nativeStreamer.current.stop());
@@ -389,10 +396,59 @@ export default function useVoiceGuard() {
     else armIdleTimer();
   }, [autoStopMs, state.recording, armIdleTimer, clearIdleTimer]);
 
+  // AppState-driven background bridge: when Voice Guard is recording and
+  // the user backgrounds the app AND the background-listening toggle is on,
+  // start the OS-side foreground affordances (persistent notification +
+  // keep-awake). Undo on foreground or when recording stops.
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (next: AppStateStatus) => {
+      if (next === "background" && state.recording && backgroundListeningRef.current) {
+        startBackgroundListening()
+          .then(() => setBackgroundActive(true))
+          .catch(() => undefined);
+      } else if (next === "active" && backgroundActive) {
+        stopBackgroundListening()
+          .catch(() => undefined)
+          .finally(() => setBackgroundActive(false));
+      }
+    });
+    return () => sub.remove();
+  }, [state.recording, backgroundActive]);
+
+  // If the toggle flips off mid-recording, immediately tear the background
+  // stack down so the user's preference wins.
+  useEffect(() => {
+    if (!backgroundListening && backgroundActive) {
+      stopBackgroundListening()
+        .catch(() => undefined)
+        .finally(() => setBackgroundActive(false));
+    }
+  }, [backgroundListening, backgroundActive]);
+
+  // If recording ends while the app is still backgrounded, clear the
+  // sticky notification so the user isn't left with a dangling indicator.
+  useEffect(() => {
+    if (!state.recording && backgroundActive) {
+      stopBackgroundListening()
+        .catch(() => undefined)
+        .finally(() => setBackgroundActive(false));
+    }
+  }, [state.recording, backgroundActive]);
+
   const platformNote =
     Platform.OS === "android" && !loadLiveAudioStream()
       ? "Android in Expo Go can't emit raw PCM. Build a dev client with the native PCM streamer for full accuracy."
       : null;
 
-  return { ...state, start, stop, reset, platformNote, autoStopAt, autoStopSeconds: voiceAutoStopSeconds };
+  return {
+    ...state,
+    start,
+    stop,
+    reset,
+    platformNote,
+    autoStopAt,
+    autoStopSeconds: voiceAutoStopSeconds,
+    backgroundActive,
+    backgroundEnabled: backgroundListening,
+  };
 }

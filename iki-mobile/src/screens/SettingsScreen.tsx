@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { SafeAreaView, ScrollView, StyleSheet, Text, View, Pressable, Alert, TextInput } from "react-native";
+import { SafeAreaView, ScrollView, StyleSheet, Text, View, Pressable, Alert, TextInput, Switch } from "react-native";
 import TestAlertModal from "../components/TestAlertModal";
 import { useSettings, RedactionMode, VOICE_AUTO_STOP_OPTIONS, VoiceAutoStopSeconds } from "../context/SettingsContext";
 import { useWatchlist } from "../context/WatchlistContext";
@@ -29,6 +29,8 @@ export default function SettingsScreen() {
     setRedactionMode,
     voiceAutoStopSeconds,
     setVoiceAutoStopSeconds,
+    backgroundListening,
+    setBackgroundListening,
     loaded,
   } = useSettings();
   const { entries, add, remove } = useWatchlist();
@@ -186,6 +188,28 @@ export default function SettingsScreen() {
             {voiceAutoStopSeconds === 0
               ? "Off — Voice Guard runs until you stop it manually."
               : `Iki will stop listening ${autoStopLabel(voiceAutoStopSeconds)} after the last word it hears.`}
+          </Text>
+        </View>
+
+        <View style={styles.card}>
+          <View style={s.row}>
+            <View style={{ flex: 1 }}>
+              <Text style={s.heading}>Background listening</Text>
+              <Text style={styles.subtitle}>Keep Voice Guard live even when Iki is minimised or the phone screen is off, so a call in another app is still analysed.</Text>
+            </View>
+            <Switch
+              testID="settings-background-toggle"
+              accessibilityLabel="Toggle background listening"
+              value={backgroundListening}
+              onValueChange={setBackgroundListening}
+              trackColor={{ true: colors.teal, false: colors.border }}
+              thumbColor="#FFFFFF"
+            />
+          </View>
+          <Text style={s.modeHint}>
+            {backgroundListening
+              ? "iOS uses the background audio entitlement. Android shows an ongoing notification while listening — dev-client build recommended."
+              : "Off — Voice Guard pauses the moment the app is backgrounded."}
           </Text>
         </View>
 
