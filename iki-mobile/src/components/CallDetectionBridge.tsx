@@ -37,7 +37,7 @@ function loadCallDetector(): CallDetectorCtor | null {
 
 export default function CallDetectionBridge() {
   const { autoStartOnCall } = useSettings();
-  const { signal, cancel } = useAutoStart();
+  const { signal, cancel, clearCallerNumber } = useAutoStart();
   const detectorRef = useRef<{ dispose: () => void } | null>(null);
 
   useEffect(() => {
@@ -53,20 +53,22 @@ export default function CallDetectionBridge() {
     }
     try {
       detectorRef.current = new Ctor(
-        (event: CallState) => {
+        (event: CallState, phoneNumber?: string) => {
           if (ACTIVE_CALL_STATES.has(event)) {
-            signal();
+            signal(phoneNumber);
             jumpToVoiceGuard();
           } else if (CALL_ENDED_STATES.has(event)) {
-            // If Voice Guard hasn't picked the pending flag up yet, drop it.
+            // Drop the caller preview + pending flag when the call ends
+            // so a stale number never lingers on the Voice tab.
             cancel();
+            clearCallerNumber();
           }
         },
-        false,
+        true, // readPhoneNumberAndroid — surfaces caller number on Android
         () => undefined,
         {
           title: "Iki needs to detect calls",
-          message: "Iki uses phone state to start Voice Guard automatically when a call arrives.",
+          message: "Iki uses phone state to start Voice Guard automatically and show the incoming number.",
         },
       );
     } catch {
@@ -76,7 +78,7 @@ export default function CallDetectionBridge() {
       detectorRef.current?.dispose();
       detectorRef.current = null;
     };
-  }, [autoStartOnCall, signal, cancel]);
+  }, [autoStartOnCall, signal, cancel, clearCallerNumber]);
 
   return null;
 }

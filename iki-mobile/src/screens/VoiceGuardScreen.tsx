@@ -9,6 +9,7 @@ import useVoiceGuard from "../hooks/useVoiceGuard";
 import { useAutoStart } from "../context/AutoStartContext";
 import { useDigest } from "../context/DigestContext";
 import { useSettings } from "../context/SettingsContext";
+import { useWatchlist } from "../context/WatchlistContext";
 import { colors, styles } from "../utils/theme";
 import { redactTranscript } from "../utils/redact";
 
@@ -18,7 +19,11 @@ export default function VoiceGuardScreen() {
   const voice = useVoiceGuard();
   const { threatLimit, redactionMode } = useSettings();
   const { log } = useDigest();
-  const { pending: autoStartPending, consume: consumeAutoStart } = useAutoStart();
+  const { pending: autoStartPending, consume: consumeAutoStart, callerNumber, clearCallerNumber } = useAutoStart();
+  const { isWatched, toggle: toggleWatchlist, effectiveThreshold } = useWatchlist();
+
+  const callerWatched = callerNumber ? isWatched(callerNumber) : false;
+  const effective = callerNumber ? effectiveThreshold(threatLimit, callerNumber) : threatLimit;
 
   // Wire the call-detection bridge → recording. Fires exactly once per
   // pending signal (consume flips the flag so we don't re-enter if the
@@ -50,10 +55,10 @@ export default function VoiceGuardScreen() {
       source: "voice",
       score: voice.score,
       category: voice.evidence.length ? "Voice signal detected" : null,
-      senderId: null,
+      senderId: callerNumber,
       buzzer: true,
     });
-  }, [log, voice.score, voice.evidence.length]);
+  }, [log, voice.score, voice.evidence.length, callerNumber]);
 
   const onShare = useCallback(async () => {
     if (!canShare) return;
@@ -85,6 +90,40 @@ export default function VoiceGuardScreen() {
         <Text style={styles.subtitle}>Stream a call through Iki to catch pressure, impersonation, and requests for sensitive codes.</Text>
         {voice.platformNote && <ErrorBanner warning message={voice.platformNote} />}
         {voice.error && <ErrorBanner message={voice.error} />}
+        {callerNumber && (
+          <View style={[styles.card, s.callerCard, callerWatched && s.callerWatched]}>
+            <View style={s.callerHead}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.label}>Incoming call</Text>
+                <Text testID="voice-caller-number" style={s.callerNumber}>{callerNumber}</Text>
+                <Text style={s.callerHint}>
+                  {callerWatched
+                    ? `On your watchlist — alert threshold lowered from ${threatLimit} to ${effective}.`
+                    : "Not on your watchlist yet."}
+                </Text>
+              </View>
+              <View style={s.callerActions}>
+                <Pressable
+                  testID="voice-caller-watch"
+                  accessibilityLabel={callerWatched ? "Remove caller from watchlist" : "Add caller to watchlist"}
+                  onPress={() => toggleWatchlist(callerNumber)}
+                  style={[s.watchBtn, callerWatched ? s.watchOn : s.watchOff]}
+                >
+                  <Text style={callerWatched ? s.watchOnText : s.watchOffText}>
+                    {callerWatched ? "★ Watched" : "☆ Watch"}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  testID="voice-caller-clear"
+                  accessibilityLabel="Clear caller preview"
+                  onPress={clearCallerNumber}
+                >
+                  <Text style={s.clearLink}>Clear</Text>
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        )}
         <View style={[styles.card, { position: "relative" }]}>
           <Text style={styles.label}>Microphone monitor</Text>
           <Text accessibilityLabel="Voice connection status" style={s.connection}>
@@ -108,7 +147,7 @@ export default function VoiceGuardScreen() {
           >
             <Text style={styles.buttonText}>{voice.recording ? "Stop Voice Guard" : "Start Voice Guard"}</Text>
           </Pressable>
-          <FreezeOverlay visible={voice.score >= threatLimit || voice.escalated} />
+          <FreezeOverlay visible={voice.score >= effective || voice.escalated} />
         </View>
         <View style={styles.card}>
           <View style={s.transcriptHead}>
@@ -146,11 +185,13 @@ export default function VoiceGuardScreen() {
             </Text>
           )}
         </View>
-        <BuzzerAlert score={voice.score} onTrigger={onBuzzerTrigger} />
+        <BuzzerAlert score={voice.score} threshold={effective} onTrigger={onBuzzerTrigger} />
         <RiskVerdictPanel
           score={voice.score}
           level={voice.level}
           category={voice.evidence.length ? "Voice signal detected" : null}
+          threshold={effective}
+          badge={callerWatched ? "Watchlist" : undefined}
         />
       </ScrollView>
     </SafeAreaView>
@@ -163,6 +204,18 @@ const s = StyleSheet.create({
   transcript: { color: colors.ink, fontSize: 16, lineHeight: 24, marginTop: 12 },
   transcriptHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   redactStatus: { color: colors.muted, fontSize: 11, fontWeight: "700", letterSpacing: 0.5 },
+  callerCard: { borderLeftWidth: 4, borderLeftColor: colors.teal },
+  callerWatched: { borderLeftColor: colors.danger, backgroundColor: colors.dangerSoft },
+  callerHead: { flexDirection: "row", alignItems: "center", gap: 12 },
+  callerNumber: { color: colors.ink, fontSize: 22, fontWeight: "800", marginTop: 4 },
+  callerHint: { color: colors.muted, fontSize: 12, marginTop: 6, lineHeight: 18 },
+  callerActions: { alignItems: "flex-end", gap: 10 },
+  watchBtn: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 12, borderWidth: 1 },
+  watchOn: { backgroundColor: "#FFFFFF", borderColor: colors.danger },
+  watchOff: { backgroundColor: "#FFFFFF", borderColor: colors.border },
+  watchOnText: { color: colors.danger, fontWeight: "800", fontSize: 13 },
+  watchOffText: { color: colors.muted, fontWeight: "700", fontSize: 13 },
+  clearLink: { color: colors.teal, fontWeight: "700", fontSize: 12 },
   shareBtn: { flex: 1, marginTop: 14, borderRadius: 12, paddingVertical: 12, alignItems: "center", backgroundColor: colors.tealSoft, borderWidth: 1, borderColor: colors.teal },
   shareBtnDisabled: { backgroundColor: "#F1F5F9", borderColor: colors.border },
   shareBtnText: { color: colors.teal, fontWeight: "800", fontSize: 14 },
