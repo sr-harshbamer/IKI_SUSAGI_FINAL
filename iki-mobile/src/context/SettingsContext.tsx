@@ -2,20 +2,28 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 const THRESHOLD_KEY = "iki:threat-limit";
-const REDACT_KEY = "iki:redact-transcript";
+const REDACTION_MODE_KEY = "iki:redaction-mode";
+const LEGACY_REDACT_KEY = "iki:redact-transcript"; // migrated on first read
 const DEFAULT_THRESHOLD = 70;
 const MIN_THRESHOLD = 30;
 const MAX_THRESHOLD = 95;
-const DEFAULT_REDACT = true;
+
+export type RedactionMode = "off" | "balanced" | "strict";
+const DEFAULT_REDACTION_MODE: RedactionMode = "balanced";
+
+function coerceMode(value: string | null): RedactionMode | null {
+  if (value === "off" || value === "balanced" || value === "strict") return value;
+  return null;
+}
 
 type SettingsContextValue = {
   threatLimit: number;
   minThreshold: number;
   maxThreshold: number;
   defaultThreshold: number;
-  redactTranscript: boolean;
+  redactionMode: RedactionMode;
   setThreatLimit: (value: number) => Promise<void>;
-  setRedactTranscript: (value: boolean) => Promise<void>;
+  setRedactionMode: (value: RedactionMode) => Promise<void>;
   loaded: boolean;
 };
 
@@ -23,22 +31,39 @@ const SettingsContext = createContext<SettingsContextValue | null>(null);
 
 export function SettingsProvider({ children }: React.PropsWithChildren) {
   const [threatLimit, setThreatLimitState] = useState<number>(DEFAULT_THRESHOLD);
-  const [redactTranscript, setRedactState] = useState<boolean>(DEFAULT_REDACT);
+  const [redactionMode, setRedactionModeState] = useState<RedactionMode>(DEFAULT_REDACTION_MODE);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     let alive = true;
-    Promise.all([AsyncStorage.getItem(THRESHOLD_KEY), AsyncStorage.getItem(REDACT_KEY)])
-      .then(([rawThreshold, rawRedact]) => {
+    (async () => {
+      try {
+        const [rawThreshold, rawMode, legacyRedact] = await Promise.all([
+          AsyncStorage.getItem(THRESHOLD_KEY),
+          AsyncStorage.getItem(REDACTION_MODE_KEY),
+          AsyncStorage.getItem(LEGACY_REDACT_KEY),
+        ]);
         if (!alive) return;
         const parsed = rawThreshold !== null ? Number(rawThreshold) : NaN;
         if (Number.isFinite(parsed) && parsed >= MIN_THRESHOLD && parsed <= MAX_THRESHOLD) {
           setThreatLimitState(parsed);
         }
-        if (rawRedact !== null) setRedactState(rawRedact === "1");
-      })
-      .catch(() => undefined)
-      .finally(() => alive && setLoaded(true));
+        const mode = coerceMode(rawMode);
+        if (mode) {
+          setRedactionModeState(mode);
+        } else if (legacyRedact !== null) {
+          // Migrate the old boolean toggle → new tri-state.
+          const migrated: RedactionMode = legacyRedact === "1" ? "balanced" : "off";
+          setRedactionModeState(migrated);
+          AsyncStorage.setItem(REDACTION_MODE_KEY, migrated).catch(() => undefined);
+          AsyncStorage.removeItem(LEGACY_REDACT_KEY).catch(() => undefined);
+        }
+      } catch {
+        /* best effort */
+      } finally {
+        if (alive) setLoaded(true);
+      }
+    })();
     return () => {
       alive = false;
     };
@@ -54,10 +79,10 @@ export function SettingsProvider({ children }: React.PropsWithChildren) {
     }
   }, []);
 
-  const setRedactTranscript = useCallback(async (value: boolean) => {
-    setRedactState(value);
+  const setRedactionMode = useCallback(async (value: RedactionMode) => {
+    setRedactionModeState(value);
     try {
-      await AsyncStorage.setItem(REDACT_KEY, value ? "1" : "0");
+      await AsyncStorage.setItem(REDACTION_MODE_KEY, value);
     } catch {
       /* best effort */
     }
@@ -69,12 +94,12 @@ export function SettingsProvider({ children }: React.PropsWithChildren) {
       minThreshold: MIN_THRESHOLD,
       maxThreshold: MAX_THRESHOLD,
       defaultThreshold: DEFAULT_THRESHOLD,
-      redactTranscript,
+      redactionMode,
       setThreatLimit,
-      setRedactTranscript,
+      setRedactionMode,
       loaded,
     }),
-    [threatLimit, redactTranscript, setThreatLimit, setRedactTranscript, loaded],
+    [threatLimit, redactionMode, setThreatLimit, setRedactionMode, loaded],
   );
 
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>;

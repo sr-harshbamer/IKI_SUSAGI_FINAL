@@ -79,11 +79,22 @@ limit.
   input + one-tap Watch toggle; the risk panel shows a `Watchlist`
   badge and adjusted threshold; `BuzzerAlert` accepts a per-instance
   threshold override.
-- **2026-01** — Voice transcript redaction: `utils/redact.ts` regex
-  set covering cards, UPIs, phones, OTPs, IBANs, CVVs. `SettingsContext`
-  adds a `redactTranscript` toggle (default on) with an in-Settings
-  Switch. VoiceGuardScreen renders `redactTranscript(voice.transcript)`
-  when enabled and shows a redaction status hint.
+- **2026-01** — Voice transcript redaction: `utils/redact.ts` supports
+  three modes — Off / Balanced / Strict. Balanced catches cards, UPIs,
+  phones, OTPs, IBANs, CVVs. Strict layers on full emails, currency-
+  with-digits, alphanumeric refs, and any standalone 3-digit run;
+  strict extras run BEFORE balanced so greedier balanced patterns
+  don't leave bare `.com` / currency suffixes behind. `SettingsContext`
+  stores `redactionMode` (with legacy boolean migration on first read).
+  Settings screen exposes a 3-segment control; VoiceGuardScreen renders
+  `redactTranscript(transcript, mode)` live with an in-header status
+  chip.
+- **2026-01** — Share Safe Screenshot: VoiceGuardScreen has a
+  "Share safe screenshot" button that opens the native share sheet
+  (React Native `Share.share`) with the currently-redacted transcript
+  prefixed by an identifying header. Disabled until there's transcript
+  to share, and shows an amber warning line if redaction is Off so
+  users don't accidentally leak raw numbers.
 - **2026-01** — Weekly Safety Digest: `DigestContext` stores triggered
   events (source, score, category, senderId, buzzer, ts) in
   AsyncStorage, keeps a two-week rolling buffer (max 200 events), and
@@ -102,8 +113,9 @@ limit.
 - [x] Haptics alongside buzzer
 - [x] OS share sheet + deep link into Live Guard
 - [x] Watchlist Contacts with per-sender stricter threshold
-- [x] Voice transcript redaction (toggleable)
+- [x] Voice transcript redaction (Off / Balanced / Strict)
 - [x] Weekly Safety Digest on Insights
+- [x] Share Safe Screenshot (native share sheet with redacted transcript)
 
 ### P1
 - [ ] Pin `numpy` in `/app/backend/requirements.txt` to `>=1.26,<2.0`.

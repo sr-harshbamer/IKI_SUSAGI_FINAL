@@ -1,10 +1,15 @@
 import React, { useEffect, useState } from "react";
-import { SafeAreaView, ScrollView, StyleSheet, Text, View, Pressable, Alert, TextInput, Switch } from "react-native";
-import { useSettings } from "../context/SettingsContext";
+import { SafeAreaView, ScrollView, StyleSheet, Text, View, Pressable, Alert, TextInput } from "react-native";
+import { useSettings, RedactionMode } from "../context/SettingsContext";
 import { useWatchlist } from "../context/WatchlistContext";
 import { colors, styles } from "../utils/theme";
 
 const PRESETS = [50, 60, 70, 80, 90];
+const REDACTION_MODES: { key: RedactionMode; label: string; hint: string }[] = [
+  { key: "off", label: "Off", hint: "No redaction — see the raw transcript." },
+  { key: "balanced", label: "Balanced", hint: "Bleep phones, OTPs, cards, UPIs, IBANs, CVVs." },
+  { key: "strict", label: "Strict", hint: "Balanced plus emails, money, refs, and any 3-digit run." },
+];
 
 export default function SettingsScreen() {
   const {
@@ -13,8 +18,8 @@ export default function SettingsScreen() {
     minThreshold,
     maxThreshold,
     defaultThreshold,
-    redactTranscript,
-    setRedactTranscript,
+    redactionMode,
+    setRedactionMode,
     loaded,
   } = useSettings();
   const { entries, add, remove } = useWatchlist();
@@ -86,20 +91,27 @@ export default function SettingsScreen() {
         </View>
 
         <View style={styles.card}>
-          <View style={s.row}>
-            <View style={{ flex: 1 }}>
-              <Text style={s.heading}>Transcript redaction</Text>
-              <Text style={styles.subtitle}>Bleep phone numbers, OTPs, cards, UPIs, and CVVs in Voice Guard's live transcript so screenshots stay safe to share.</Text>
-            </View>
-            <Switch
-              testID="settings-redact-toggle"
-              accessibilityLabel="Toggle transcript redaction"
-              value={redactTranscript}
-              onValueChange={setRedactTranscript}
-              trackColor={{ true: colors.teal, false: colors.border }}
-              thumbColor="#FFFFFF"
-            />
+          <Text style={s.heading}>Transcript redaction</Text>
+          <Text style={styles.subtitle}>Pick how aggressively Iki bleeps sensitive content in Voice Guard's live transcript.</Text>
+          <View style={s.segments}>
+            {REDACTION_MODES.map((mode) => {
+              const active = redactionMode === mode.key;
+              return (
+                <Pressable
+                  key={mode.key}
+                  testID={`settings-redaction-${mode.key}`}
+                  accessibilityLabel={`Set redaction to ${mode.label}`}
+                  onPress={() => setRedactionMode(mode.key)}
+                  style={[s.segment, active && s.segmentActive]}
+                >
+                  <Text style={[s.segmentText, active && s.segmentTextActive]}>{mode.label}</Text>
+                </Pressable>
+              );
+            })}
           </View>
+          <Text testID="settings-redaction-hint" style={s.modeHint}>
+            {REDACTION_MODES.find((m) => m.key === redactionMode)?.hint}
+          </Text>
         </View>
 
         <View style={styles.card}>
@@ -168,6 +180,12 @@ const s = StyleSheet.create({
   resetBtn: { marginTop: 18, backgroundColor: colors.muted },
   heading: { color: colors.ink, fontSize: 17, fontWeight: "700", marginBottom: 8 },
   row: { flexDirection: "row", alignItems: "center", gap: 12 },
+  segments: { flexDirection: "row", gap: 8, marginTop: 14 },
+  segment: { flex: 1, borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingVertical: 10, alignItems: "center", backgroundColor: "#FFFFFF" },
+  segmentActive: { backgroundColor: colors.teal, borderColor: colors.teal },
+  segmentText: { color: colors.ink, fontWeight: "700", fontSize: 13 },
+  segmentTextActive: { color: "#FFFFFF" },
+  modeHint: { color: colors.muted, fontSize: 12, marginTop: 10, lineHeight: 18 },
   senderRow: { flexDirection: "row", gap: 8, marginTop: 12 },
   senderInput: { flex: 1, minHeight: 44, borderColor: colors.border, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, color: colors.ink, fontSize: 14 },
   addBtn: { paddingHorizontal: 18, borderRadius: 12, backgroundColor: colors.teal, justifyContent: "center" },
