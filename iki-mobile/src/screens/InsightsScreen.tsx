@@ -67,6 +67,44 @@ function WeeklyDigestCard() {
   );
 }
 
+function AlertHistoryCard() {
+  const { events } = useDigest();
+  const recent = events.filter((e) => e.buzzer).slice(0, 5);
+  if (recent.length === 0) {
+    return (
+      <View testID="alert-history-card" style={styles.card}>
+        <Text style={styles.label}>Recent alerts</Text>
+        <Text style={styles.subtitle}>No buzzer events yet. As Iki catches scam signals, the five most recent will land here for quick recall.</Text>
+      </View>
+    );
+  }
+  return (
+    <View testID="alert-history-card" style={styles.card}>
+      <Text style={styles.label}>Recent alerts</Text>
+      <Text style={s.section}>Last {recent.length} buzzer{recent.length === 1 ? "" : "s"}</Text>
+      {recent.map((event, idx) => (
+        <View key={event.id} style={[s.alertRow, idx === recent.length - 1 && s.alertRowLast]}>
+          <View style={{ flex: 1 }}>
+            <Text style={s.alertMeta}>
+              {event.source === "live" ? "Live Guard" : "Voice Guard"} · {friendlyDateTime(event.ts)}
+            </Text>
+            <Text style={s.alertSender}>{event.senderId || "Unknown sender"}</Text>
+            {event.category && event.category !== "No Clear Threat Detected" && (
+              <Text style={s.alertCategory}>{event.category}</Text>
+            )}
+          </View>
+          <Text style={s.alertScore}>{event.score}<Text style={s.alertScoreOut}>/100</Text></Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function friendlyDateTime(ts: number): string {
+  const d = new Date(ts);
+  return `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })} · ${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+}
+
 export default function InsightsScreen() {
   const [data, setData] = useState<any>(null);
   const [history, setHistory] = useState<any[]>([]);
@@ -89,6 +127,7 @@ export default function InsightsScreen() {
         <Text style={styles.subtitle}>Your weekly digest first, then a privacy-minimal view of recent threat patterns and analysis volume.</Text>
 
         <WeeklyDigestCard />
+        <AlertHistoryCard />
 
         {error && <ErrorBanner message={error} />}
         {data ? (
@@ -169,4 +208,11 @@ const s = StyleSheet.create({
   rowLabel: { color: colors.ink, textTransform: "capitalize", flex: 1, marginRight: 12 },
   value: { color: colors.teal, fontWeight: "800" },
   history: { color: colors.ink, borderBottomColor: colors.border, borderBottomWidth: 1, paddingVertical: 10, lineHeight: 21 },
+  alertRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, borderBottomColor: colors.border, borderBottomWidth: 1 },
+  alertRowLast: { borderBottomWidth: 0 },
+  alertMeta: { color: colors.muted, fontSize: 11, fontWeight: "700", letterSpacing: 0.5, textTransform: "uppercase" },
+  alertSender: { color: colors.ink, fontSize: 15, fontWeight: "700", marginTop: 2 },
+  alertCategory: { color: colors.muted, fontSize: 12, marginTop: 2 },
+  alertScore: { color: colors.danger, fontSize: 22, fontWeight: "800" },
+  alertScoreOut: { color: colors.muted, fontSize: 11, fontWeight: "500" },
 });

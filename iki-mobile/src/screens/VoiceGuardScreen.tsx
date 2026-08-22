@@ -6,6 +6,7 @@ import ErrorBanner from "../components/ErrorBanner";
 import FreezeOverlay from "../components/FreezeOverlay";
 import RiskVerdictPanel from "../components/RiskVerdictPanel";
 import useVoiceGuard from "../hooks/useVoiceGuard";
+import useReverseLookup from "../hooks/useReverseLookup";
 import { useAutoStart } from "../context/AutoStartContext";
 import { useDigest } from "../context/DigestContext";
 import { useSettings } from "../context/SettingsContext";
@@ -24,6 +25,10 @@ export default function VoiceGuardScreen() {
 
   const callerWatched = callerNumber ? isWatched(callerNumber) : false;
   const effective = callerNumber ? effectiveThreshold(threatLimit, callerNumber) : threatLimit;
+  const lookup = useReverseLookup(callerNumber);
+  const lookupBad = lookup.result.verdict !== "clean";
+  const lookupTone: "danger" | "warn" | null =
+    lookup.result.verdict === "known_scam" ? "danger" : lookup.result.verdict === "suspicious" ? "warn" : null;
 
   // Wire the call-detection bridge → recording. Fires exactly once per
   // pending signal (consume flips the flag so we don't re-enter if the
@@ -91,7 +96,7 @@ export default function VoiceGuardScreen() {
         {voice.platformNote && <ErrorBanner warning message={voice.platformNote} />}
         {voice.error && <ErrorBanner message={voice.error} />}
         {callerNumber && (
-          <View style={[styles.card, s.callerCard, callerWatched && s.callerWatched]}>
+          <View style={[styles.card, s.callerCard, callerWatched && s.callerWatched, lookupBad && s.callerFlagged]}>
             <View style={s.callerHead}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.label}>Incoming call</Text>
@@ -122,6 +127,23 @@ export default function VoiceGuardScreen() {
                 </Pressable>
               </View>
             </View>
+            {lookupTone && (
+              <View
+                testID="voice-caller-lookup"
+                style={[s.lookupPill, lookupTone === "danger" ? s.lookupDanger : s.lookupWarn]}
+              >
+                <Text style={s.lookupTitle}>
+                  {lookupTone === "danger" ? "🚨 Reverse lookup: known scam" : "⚠ Reverse lookup: suspicious"}
+                  {lookup.loading ? " · checking community…" : ""}
+                </Text>
+                {lookup.result.reasons.map((reason) => (
+                  <Text key={reason} style={s.lookupReason}>• {reason}</Text>
+                ))}
+              </View>
+            )}
+            {!lookupTone && lookup.loading && (
+              <Text style={s.callerHint}>Checking reverse lookup…</Text>
+            )}
           </View>
         )}
         <View style={[styles.card, { position: "relative" }]}>
@@ -206,6 +228,12 @@ const s = StyleSheet.create({
   redactStatus: { color: colors.muted, fontSize: 11, fontWeight: "700", letterSpacing: 0.5 },
   callerCard: { borderLeftWidth: 4, borderLeftColor: colors.teal },
   callerWatched: { borderLeftColor: colors.danger, backgroundColor: colors.dangerSoft },
+  callerFlagged: { borderLeftColor: colors.danger },
+  lookupPill: { marginTop: 14, borderRadius: 12, padding: 12, gap: 4, borderWidth: 1 },
+  lookupDanger: { backgroundColor: colors.dangerSoft, borderColor: colors.danger },
+  lookupWarn: { backgroundColor: "#FFF7ED", borderColor: "#FDBA74" },
+  lookupTitle: { color: colors.ink, fontSize: 13, fontWeight: "800" },
+  lookupReason: { color: colors.ink, fontSize: 12, lineHeight: 18 },
   callerHead: { flexDirection: "row", alignItems: "center", gap: 12 },
   callerNumber: { color: colors.ink, fontSize: 22, fontWeight: "800", marginTop: 4 },
   callerHint: { color: colors.muted, fontSize: 12, marginTop: 6, lineHeight: 18 },

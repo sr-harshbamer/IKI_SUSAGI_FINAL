@@ -116,24 +116,21 @@ limit.
   starts a sticky notification + keep-awake. `useVoiceGuard` bridges
   `AppState` to start/stop the service. app.json declares iOS
   `UIBackgroundModes` and Android FG service + notification permissions.
-- **2026-01** — Call Detection auto-start + Caller Preview:
-  `SettingsContext` adds `autoStartOnCall` (default off, persisted).
-  `AutoStartContext` now carries both a one-shot pending flag AND a
-  best-effort `callerNumber` (Android reads it via READ_PHONE_STATE +
-  READ_CALL_LOG; iOS returns null because CallKit hides the number).
-  `CallDetectionBridge` lazy-requires `react-native-call-detection`,
-  passes `readPhoneNumberAndroid=true`, subscribes when the toggle is
-  on, and on Incoming/Offhook/Connected/Dialing states signals the
-  pending flag + writes the caller number + navigates to the Voice
-  tab. Missed/Disconnected clears both. VoiceGuardScreen renders a
-  Susagi-teal caller-preview card (turns red-tinted when the number
-  is on the user's watchlist) with a one-tap ★ Watch toggle, a
-  "Clear" link, and effective-threshold recalculation via
-  `WatchlistContext.effectiveThreshold`. `BuzzerAlert`,
-  `FreezeOverlay`, and `RiskVerdictPanel` all use the effective
-  threshold so watched callers trip the alarm 20 points earlier.
-  Digest events log the caller number too. app.json adds
-  `READ_PHONE_STATE` and `READ_CALL_LOG` Android permissions.
+- **2026-01** — Reverse Number Lookup + Alert History:
+  `utils/reverseLookup.ts` runs two layers — local pattern heuristics
+  (all-same-digit, sequential dialer, repeated digits, short-code
+  length, known VoIP/robocall prefixes, bogus prefixes) then an
+  optional `GET /api/sender-lookup?sender_id=…` backend call. Local
+  runs first and always resolves offline; hybrid verdict takes the
+  stricter of the two and merges reasons. `hooks/useReverseLookup.ts`
+  wires it with an inflight-guarded upgrade so the local verdict
+  paints immediately and the backend result upgrades in place.
+  VoiceGuardScreen renders a red or amber "Reverse lookup: known
+  scam / suspicious" pill inside the caller card with bullet reasons;
+  LiveGuardScreen shows the same pill under the sender input when a
+  non-default sender is entered. New AlertHistoryCard on Insights
+  lists the last 5 buzzer events (source, sender/caller, timestamp,
+  category, score) — empty state coaches users on what will appear.
 - **2026-01** — Weekly Safety Digest: `DigestContext` stores triggered
   events (source, score, category, senderId, buzzer, ts) in
   AsyncStorage, keeps a two-week rolling buffer (max 200 events), and
@@ -161,6 +158,8 @@ limit.
 - [x] Background Voice Guard (iOS UIBackgroundModes + Android FG service notification)
 - [x] Call Detection auto-start (react-native-call-detection lazy bridge)
 - [x] Caller Preview in Voice Guard (number + watchlist cross-check)
+- [x] Reverse Number Lookup (local heuristics + backend sender-lookup)
+- [x] Alert History card (last 5 buzzer events on Insights)
 
 ### P1
 - [ ] Pin `numpy` in `/app/backend/requirements.txt` to `>=1.26,<2.0`.

@@ -6,6 +6,7 @@ import FreezeOverlay from "../components/FreezeOverlay";
 import MessageList from "../components/MessageList";
 import RiskVerdictPanel from "../components/RiskVerdictPanel";
 import useLiveGuard from "../hooks/useLiveGuard";
+import useReverseLookup from "../hooks/useReverseLookup";
 import { useDigest } from "../context/DigestContext";
 import { useSettings } from "../context/SettingsContext";
 import { useSharedText } from "../context/SharedTextContext";
@@ -25,6 +26,9 @@ export default function LiveGuardScreen() {
 
   const watched = isWatched(senderId);
   const effective = effectiveThreshold(threatLimit, senderId);
+  const lookup = useReverseLookup(senderId === DEFAULT_SENDER ? null : senderId);
+  const lookupTone: "danger" | "warn" | null =
+    lookup.result.verdict === "known_scam" ? "danger" : lookup.result.verdict === "suspicious" ? "warn" : null;
 
   useEffect(() => {
     if (sharedText) {
@@ -82,6 +86,20 @@ export default function LiveGuardScreen() {
               <Text style={s.senderNote}>
                 Stricter alerts on. Threshold lowered from {threatLimit} to {effective}.
               </Text>
+            )}
+            {lookupTone && (
+              <View
+                testID="live-sender-lookup"
+                style={[s.lookupPill, lookupTone === "danger" ? s.lookupDanger : s.lookupWarn]}
+              >
+                <Text style={s.lookupTitle}>
+                  {lookupTone === "danger" ? "🚨 Reverse lookup: known scam" : "⚠ Reverse lookup: suspicious"}
+                  {lookup.loading ? " · checking community…" : ""}
+                </Text>
+                {lookup.result.reasons.map((reason) => (
+                  <Text key={reason} style={s.lookupReason}>• {reason}</Text>
+                ))}
+              </View>
             )}
           </View>
 
@@ -144,4 +162,9 @@ const s = StyleSheet.create({
   watchOnText: { color: colors.danger, fontWeight: "800", fontSize: 13 },
   watchOffText: { color: colors.muted, fontWeight: "700", fontSize: 13 },
   senderNote: { color: colors.danger, fontSize: 12, fontWeight: "600", marginTop: 8 },
+  lookupPill: { marginTop: 12, borderRadius: 12, padding: 12, gap: 4, borderWidth: 1 },
+  lookupDanger: { backgroundColor: colors.dangerSoft, borderColor: colors.danger },
+  lookupWarn: { backgroundColor: "#FFF7ED", borderColor: "#FDBA74" },
+  lookupTitle: { color: colors.ink, fontSize: 13, fontWeight: "800" },
+  lookupReason: { color: colors.ink, fontSize: 12, lineHeight: 18 },
 });
