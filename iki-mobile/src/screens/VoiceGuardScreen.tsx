@@ -6,6 +6,7 @@ import ErrorBanner from "../components/ErrorBanner";
 import FreezeOverlay from "../components/FreezeOverlay";
 import RiskVerdictPanel from "../components/RiskVerdictPanel";
 import useVoiceGuard from "../hooks/useVoiceGuard";
+import { useAutoStart } from "../context/AutoStartContext";
 import { useDigest } from "../context/DigestContext";
 import { useSettings } from "../context/SettingsContext";
 import { colors, styles } from "../utils/theme";
@@ -17,6 +18,17 @@ export default function VoiceGuardScreen() {
   const voice = useVoiceGuard();
   const { threatLimit, redactionMode } = useSettings();
   const { log } = useDigest();
+  const { pending: autoStartPending, consume: consumeAutoStart } = useAutoStart();
+
+  // Wire the call-detection bridge → recording. Fires exactly once per
+  // pending signal (consume flips the flag so we don't re-enter if the
+  // user stops manually mid-call).
+  useEffect(() => {
+    if (autoStartPending && !voice.recording) {
+      const took = consumeAutoStart();
+      if (took) voice.start();
+    }
+  }, [autoStartPending, voice.recording, consumeAutoStart, voice.start]);
 
   // Tick the auto-stop countdown once per second while armed so the label
   // reflects the wall clock. Cheap: only one interval that self-clears.

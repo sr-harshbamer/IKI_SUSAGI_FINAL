@@ -112,18 +112,22 @@ limit.
   and re-arms it on every non-empty transcript event. Hook exposes
   `autoStopAt` for the UI countdown.
 - **2026-01** — Background Voice Guard: `SettingsContext` adds
-  `backgroundListening` (default off, persisted). New
-  `utils/backgroundService.ts` starts a low-importance sticky
-  notification (`expo-notifications`) + keep-awake tag
-  (`expo-keep-awake`) so the OS treats Iki as foreground work while
-  minimised. `useVoiceGuard` listens on `AppState`; on background
-  while recording it starts the service, on foreground / stop / toggle-
-  off it tears it down. `Audio.setAudioModeAsync({ staysActiveInBackground })`
-  now honours the toggle so iOS keeps the mic hot. app.json declares
-  the iOS `UIBackgroundModes: ["audio"]` entitlement and Android
-  `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`,
-  `POST_NOTIFICATIONS`, and `WAKE_LOCK` permissions. Voice Guard shows
-  a 🌙 status line while background listening is active.
+  `backgroundListening` (default off, persisted). `utils/backgroundService.ts`
+  starts a sticky notification + keep-awake. `useVoiceGuard` bridges
+  `AppState` to start/stop the service. app.json declares iOS
+  `UIBackgroundModes` and Android FG service + notification permissions.
+- **2026-01** — Call Detection auto-start: `SettingsContext` adds
+  `autoStartOnCall` (default off, persisted). New `AutoStartContext`
+  carries a one-shot pending flag across tabs.
+  `components/CallDetectionBridge.tsx` lazy-requires
+  `react-native-call-detection` (silent no-op in Expo Go),
+  subscribes when the toggle is on, and on any
+  Incoming/Offhook/Connected/Dialing state signals the pending flag +
+  navigates to the Voice tab via a shared `navigationRef`.
+  `VoiceGuardScreen` consumes the flag on mount / focus and calls
+  `voice.start()` exactly once per pending signal. Missed/Disconnected
+  states cancel the pending flag if Voice Guard hasn't picked it up.
+  app.json adds Android `READ_PHONE_STATE` permission.
 - **2026-01** — Weekly Safety Digest: `DigestContext` stores triggered
   events (source, score, category, senderId, buzzer, ts) in
   AsyncStorage, keeps a two-week rolling buffer (max 200 events), and
@@ -149,6 +153,7 @@ limit.
 - [x] Silent Test Alert (Settings-launched modal reusing the real buzzer stack)
 - [x] Voice Auto-Stop (idle timer resets on speech; 0/30/60/120 s)
 - [x] Background Voice Guard (iOS UIBackgroundModes + Android FG service notification)
+- [x] Call Detection auto-start (react-native-call-detection lazy bridge)
 
 ### P1
 - [ ] Pin `numpy` in `/app/backend/requirements.txt` to `>=1.26,<2.0`.

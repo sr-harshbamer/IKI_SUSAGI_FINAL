@@ -7,6 +7,7 @@ import VoiceGuardScreen from "../screens/VoiceGuardScreen";
 import InsightsScreen from "../screens/InsightsScreen";
 import AboutScreen from "../screens/AboutScreen";
 import SettingsScreen from "../screens/SettingsScreen";
+import { navigationRef } from "./navigationRef";
 import { colors } from "../utils/theme";
 
 const Stack = createNativeStackNavigator();
@@ -45,7 +46,7 @@ export default function AppNavigator() {
     },
   };
   return (
-    <Nav linking={linking as any}>
+    <Nav ref={navigationRef} linking={linking as any}>
       <Stack.Navigator>
         <Stack.Screen name="Iki" component={TabsView} options={{ headerShown: false }} />
       </Stack.Navigator>

@@ -31,6 +31,8 @@ export default function SettingsScreen() {
     setVoiceAutoStopSeconds,
     backgroundListening,
     setBackgroundListening,
+    autoStartOnCall,
+    setAutoStartOnCall,
     loaded,
   } = useSettings();
   const { entries, add, remove } = useWatchlist();
@@ -210,6 +212,28 @@ export default function SettingsScreen() {
             {backgroundListening
               ? "iOS uses the background audio entitlement. Android shows an ongoing notification while listening — dev-client build recommended."
               : "Off — Voice Guard pauses the moment the app is backgrounded."}
+          </Text>
+        </View>
+
+        <View style={styles.card}>
+          <View style={s.row}>
+            <View style={{ flex: 1 }}>
+              <Text style={s.heading}>Auto-start on incoming call</Text>
+              <Text style={styles.subtitle}>Let Iki notice when the phone rings and start Voice Guard automatically, so you don't have to open the app mid-call.</Text>
+            </View>
+            <Switch
+              testID="settings-auto-call-toggle"
+              accessibilityLabel="Toggle auto-start on incoming call"
+              value={autoStartOnCall}
+              onValueChange={setAutoStartOnCall}
+              trackColor={{ true: colors.teal, false: colors.border }}
+              thumbColor="#FFFFFF"
+            />
+          </View>
+          <Text style={s.modeHint}>
+            {autoStartOnCall
+              ? "Needs a dev-client build — Android grants Phone State access on first ring; iOS uses CallKit's observer."
+              : "Off — you'll start Voice Guard manually."}
           </Text>
         </View>
 
