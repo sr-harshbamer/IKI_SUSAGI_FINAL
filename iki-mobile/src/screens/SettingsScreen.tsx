@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { SafeAreaView, ScrollView, StyleSheet, Text, View, Pressable, Alert, TextInput } from "react-native";
 import TestAlertModal from "../components/TestAlertModal";
-import { useSettings, RedactionMode } from "../context/SettingsContext";
+import { useSettings, RedactionMode, VOICE_AUTO_STOP_OPTIONS, VoiceAutoStopSeconds } from "../context/SettingsContext";
 import { useWatchlist } from "../context/WatchlistContext";
 import { colors, styles } from "../utils/theme";
 
@@ -12,6 +12,12 @@ const REDACTION_MODES: { key: RedactionMode; label: string; hint: string }[] = [
   { key: "strict", label: "Strict", hint: "Balanced plus emails, money, refs, and any 3-digit run." },
 ];
 
+function autoStopLabel(value: VoiceAutoStopSeconds): string {
+  if (value === 0) return "Off";
+  if (value < 60) return `${value}s`;
+  return `${value / 60}m`;
+}
+
 export default function SettingsScreen() {
   const {
     threatLimit,
@@ -21,6 +27,8 @@ export default function SettingsScreen() {
     defaultThreshold,
     redactionMode,
     setRedactionMode,
+    voiceAutoStopSeconds,
+    setVoiceAutoStopSeconds,
     loaded,
   } = useSettings();
   const { entries, add, remove } = useWatchlist();
@@ -153,6 +161,32 @@ export default function SettingsScreen() {
               ))}
             </View>
           )}
+        </View>
+
+        <View style={styles.card}>
+          <Text style={s.heading}>Voice auto-stop</Text>
+          <Text style={styles.subtitle}>Automatically end Voice Guard after a stretch of silence so it doesn't burn battery once the call is over. The countdown resets whenever Iki hears speech.</Text>
+          <View style={s.segments}>
+            {VOICE_AUTO_STOP_OPTIONS.map((option) => {
+              const active = voiceAutoStopSeconds === option;
+              return (
+                <Pressable
+                  key={option}
+                  testID={`settings-auto-stop-${option}`}
+                  accessibilityLabel={`Voice auto-stop ${option === 0 ? "off" : `${option} seconds`}`}
+                  onPress={() => setVoiceAutoStopSeconds(option)}
+                  style={[s.segment, active && s.segmentActive]}
+                >
+                  <Text style={[s.segmentText, active && s.segmentTextActive]}>{autoStopLabel(option)}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Text style={s.modeHint}>
+            {voiceAutoStopSeconds === 0
+              ? "Off — Voice Guard runs until you stop it manually."
+              : `Iki will stop listening ${autoStopLabel(voiceAutoStopSeconds)} after the last word it hears.`}
+          </Text>
         </View>
 
         <View style={styles.card}>

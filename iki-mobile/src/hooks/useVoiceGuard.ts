@@ -2,6 +2,7 @@ import { Audio } from "expo-av";
 import * as FileSystem from "expo-file-system";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform } from "react-native";
+import { useSettings } from "../context/SettingsContext";
 import { WS_BASE } from "../utils/api";
 
 /**
@@ -134,11 +135,42 @@ function loadLiveAudioStream(): LiveAudioStreamModule | null {
 
 export default function useVoiceGuard() {
   const [state, setState] = useState(initial);
+  const { voiceAutoStopSeconds } = useSettings();
+  const [autoStopAt, setAutoStopAt] = useState<number | null>(null);
   const ws = useRef<WebSocket | null>(null);
   const recording = useRef<Audio.Recording | null>(null);
   const stopped = useRef(true);
   const nativeStreamer = useRef<LiveAudioStreamModule | null>(null);
   const usingNative = useRef(false);
+  const autoStopMs = voiceAutoStopSeconds * 1000;
+  const autoStopMsRef = useRef(autoStopMs);
+  autoStopMsRef.current = autoStopMs;
+  const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearIdleTimer = useCallback(() => {
+    if (idleTimer.current) {
+      clearTimeout(idleTimer.current);
+      idleTimer.current = null;
+    }
+    setAutoStopAt(null);
+  }, []);
+
+  const armIdleTimer = useCallback(() => {
+    if (autoStopMsRef.current <= 0) return; // feature disabled
+    if (idleTimer.current) clearTimeout(idleTimer.current);
+    const fireAt = Date.now() + autoStopMsRef.current;
+    setAutoStopAt(fireAt);
+    idleTimer.current = setTimeout(() => {
+      idleTimer.current = null;
+      setAutoStopAt(null);
+      // Late require avoids TDZ: stop is declared below via useCallback.
+      stopFnRef.current?.();
+    }, autoStopMsRef.current);
+  }, []);
+
+  // Late-bound stop reference so armIdleTimer can call it without a
+  // dependency cycle.
+  const stopFnRef = useRef<null | (() => void)>(null);
 
   const streamCurrentSegment = useCallback(async () => {
     const rec = recording.current;
@@ -239,6 +271,10 @@ export default function useVoiceGuard() {
       socket.onopen = () => {
         setState((s) => ({ ...s, connected: true, recording: true, error: null }));
         stopped.current = false;
+        // Kick off the auto-stop timer the moment recording starts so the
+        // "burn no battery after a call ends" guarantee holds even when the
+        // caller never speaks a word.
+        armIdleTimer();
         if (streamer) {
           nativeStreamer.current = streamer;
           usingNative.current = true;
@@ -258,6 +294,12 @@ export default function useVoiceGuard() {
           if (d.error) {
             setState((s) => ({ ...s, error: d.error }));
             return;
+          }
+          // Backend only sends `transcript` when Vosk sees actual words
+          // (partial or final) — so any non-empty transcript proves the
+          // caller is still speaking. Reset the idle countdown here.
+          if (typeof d.transcript === "string" && d.transcript.trim().length > 0) {
+            armIdleTimer();
           }
           setState((s) => {
             const score = typeof d.score === "number" ? d.score : s.score;
@@ -285,10 +327,11 @@ export default function useVoiceGuard() {
     } catch (e) {
       setState((s) => ({ ...s, error: e instanceof Error ? e.message : "Microphone could not start." }));
     }
-  }, [runExpoAvLoop, startNativeStream]);
+  }, [runExpoAvLoop, startNativeStream, armIdleTimer]);
 
   const stop = useCallback(async () => {
     stopped.current = true;
+    clearIdleTimer();
     if (usingNative.current && nativeStreamer.current) {
       try {
         await Promise.resolve(nativeStreamer.current.stop());
@@ -309,7 +352,10 @@ export default function useVoiceGuard() {
     ws.current?.close();
     ws.current = null;
     setState((s) => ({ ...s, connected: false, recording: false }));
-  }, []);
+  }, [clearIdleTimer]);
+  // Keep the ref current so armIdleTimer's setTimeout callback can invoke
+  // the latest stop implementation without capturing a stale closure.
+  stopFnRef.current = stop;
 
   const reset = useCallback(async () => {
     await stop();
@@ -319,6 +365,7 @@ export default function useVoiceGuard() {
   useEffect(
     () => () => {
       stopped.current = true;
+      clearIdleTimer();
       if (usingNative.current && nativeStreamer.current) {
         try {
           nativeStreamer.current.stop();
@@ -331,13 +378,21 @@ export default function useVoiceGuard() {
       ws.current?.close();
       ws.current = null;
     },
-    [],
+    [clearIdleTimer],
   );
+
+  // If the user changes the auto-stop preference mid-recording, re-arm
+  // (or disarm) so the countdown reflects the new setting immediately.
+  useEffect(() => {
+    if (!state.recording) return;
+    if (autoStopMs <= 0) clearIdleTimer();
+    else armIdleTimer();
+  }, [autoStopMs, state.recording, armIdleTimer, clearIdleTimer]);
 
   const platformNote =
     Platform.OS === "android" && !loadLiveAudioStream()
       ? "Android in Expo Go can't emit raw PCM. Build a dev client with the native PCM streamer for full accuracy."
       : null;
 
-  return { ...state, start, stop, reset, platformNote };
+  return { ...state, start, stop, reset, platformNote, autoStopAt, autoStopSeconds: voiceAutoStopSeconds };
 }

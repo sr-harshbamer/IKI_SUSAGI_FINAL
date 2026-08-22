@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Alert, Pressable, SafeAreaView, ScrollView, Share, StyleSheet, Text, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import BuzzerAlert from "../components/BuzzerAlert";
@@ -17,6 +17,17 @@ export default function VoiceGuardScreen() {
   const voice = useVoiceGuard();
   const { threatLimit, redactionMode } = useSettings();
   const { log } = useDigest();
+
+  // Tick the auto-stop countdown once per second while armed so the label
+  // reflects the wall clock. Cheap: only one interval that self-clears.
+  const [autoStopNow, setAutoStopNow] = useState(Date.now());
+  useEffect(() => {
+    if (!voice.autoStopAt) return;
+    setAutoStopNow(Date.now());
+    const id = setInterval(() => setAutoStopNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [voice.autoStopAt]);
+  const autoStopRemaining = voice.autoStopAt ? Math.max(0, Math.ceil((voice.autoStopAt - autoStopNow) / 1000)) : null;
 
   const displayTranscript = redactTranscript(voice.transcript, redactionMode);
   const canShare = displayTranscript.trim().length > 0;
@@ -67,6 +78,11 @@ export default function VoiceGuardScreen() {
           <Text accessibilityLabel="Voice connection status" style={s.connection}>
             {voice.recording ? "Listening live" : "Ready when you are"}
           </Text>
+          {voice.recording && autoStopRemaining !== null && (
+            <Text testID="voice-auto-stop-countdown" style={s.autoStop}>
+              Auto-stops in {autoStopRemaining}s if the call stays quiet
+            </Text>
+          )}
           <Pressable
             testID="voice-mic-button"
             accessibilityLabel={voice.recording ? "Stop microphone" : "Start microphone"}
@@ -125,6 +141,7 @@ export default function VoiceGuardScreen() {
 }
 const s = StyleSheet.create({
   connection: { color: colors.ink, fontSize: 22, fontWeight: "700", marginVertical: 16 },
+  autoStop: { color: colors.muted, fontSize: 12, fontWeight: "600", marginTop: -8, marginBottom: 10 },
   transcript: { color: colors.ink, fontSize: 16, lineHeight: 24, marginTop: 12 },
   transcriptHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   redactStatus: { color: colors.muted, fontSize: 11, fontWeight: "700", letterSpacing: 0.5 },

@@ -4,6 +4,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 const THRESHOLD_KEY = "iki:threat-limit";
 const REDACTION_MODE_KEY = "iki:redaction-mode";
 const LEGACY_REDACT_KEY = "iki:redact-transcript"; // migrated on first read
+const VOICE_AUTO_STOP_KEY = "iki:voice-auto-stop-seconds";
 const DEFAULT_THRESHOLD = 70;
 const MIN_THRESHOLD = 30;
 const MAX_THRESHOLD = 95;
@@ -11,9 +12,19 @@ const MAX_THRESHOLD = 95;
 export type RedactionMode = "off" | "balanced" | "strict";
 const DEFAULT_REDACTION_MODE: RedactionMode = "balanced";
 
+/** Auto-stop Voice Guard after this many seconds of silence. 0 = off. */
+export const VOICE_AUTO_STOP_OPTIONS = [0, 30, 60, 120] as const;
+export type VoiceAutoStopSeconds = (typeof VOICE_AUTO_STOP_OPTIONS)[number];
+const DEFAULT_VOICE_AUTO_STOP: VoiceAutoStopSeconds = 30;
+
 function coerceMode(value: string | null): RedactionMode | null {
   if (value === "off" || value === "balanced" || value === "strict") return value;
   return null;
+}
+function coerceAutoStop(value: string | null): VoiceAutoStopSeconds | null {
+  if (value === null) return null;
+  const n = Number(value);
+  return (VOICE_AUTO_STOP_OPTIONS as readonly number[]).includes(n) ? (n as VoiceAutoStopSeconds) : null;
 }
 
 type SettingsContextValue = {
@@ -22,8 +33,10 @@ type SettingsContextValue = {
   maxThreshold: number;
   defaultThreshold: number;
   redactionMode: RedactionMode;
+  voiceAutoStopSeconds: VoiceAutoStopSeconds;
   setThreatLimit: (value: number) => Promise<void>;
   setRedactionMode: (value: RedactionMode) => Promise<void>;
+  setVoiceAutoStopSeconds: (value: VoiceAutoStopSeconds) => Promise<void>;
   loaded: boolean;
 };
 
@@ -32,16 +45,19 @@ const SettingsContext = createContext<SettingsContextValue | null>(null);
 export function SettingsProvider({ children }: React.PropsWithChildren) {
   const [threatLimit, setThreatLimitState] = useState<number>(DEFAULT_THRESHOLD);
   const [redactionMode, setRedactionModeState] = useState<RedactionMode>(DEFAULT_REDACTION_MODE);
+  const [voiceAutoStopSeconds, setVoiceAutoStopSecondsState] =
+    useState<VoiceAutoStopSeconds>(DEFAULT_VOICE_AUTO_STOP);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     let alive = true;
     (async () => {
       try {
-        const [rawThreshold, rawMode, legacyRedact] = await Promise.all([
+        const [rawThreshold, rawMode, legacyRedact, rawAutoStop] = await Promise.all([
           AsyncStorage.getItem(THRESHOLD_KEY),
           AsyncStorage.getItem(REDACTION_MODE_KEY),
           AsyncStorage.getItem(LEGACY_REDACT_KEY),
+          AsyncStorage.getItem(VOICE_AUTO_STOP_KEY),
         ]);
         if (!alive) return;
         const parsed = rawThreshold !== null ? Number(rawThreshold) : NaN;
@@ -58,6 +74,8 @@ export function SettingsProvider({ children }: React.PropsWithChildren) {
           AsyncStorage.setItem(REDACTION_MODE_KEY, migrated).catch(() => undefined);
           AsyncStorage.removeItem(LEGACY_REDACT_KEY).catch(() => undefined);
         }
+        const autoStop = coerceAutoStop(rawAutoStop);
+        if (autoStop !== null) setVoiceAutoStopSecondsState(autoStop);
       } catch {
         /* best effort */
       } finally {
@@ -88,6 +106,15 @@ export function SettingsProvider({ children }: React.PropsWithChildren) {
     }
   }, []);
 
+  const setVoiceAutoStopSeconds = useCallback(async (value: VoiceAutoStopSeconds) => {
+    setVoiceAutoStopSecondsState(value);
+    try {
+      await AsyncStorage.setItem(VOICE_AUTO_STOP_KEY, String(value));
+    } catch {
+      /* best effort */
+    }
+  }, []);
+
   const value = useMemo<SettingsContextValue>(
     () => ({
       threatLimit,
@@ -95,11 +122,13 @@ export function SettingsProvider({ children }: React.PropsWithChildren) {
       maxThreshold: MAX_THRESHOLD,
       defaultThreshold: DEFAULT_THRESHOLD,
       redactionMode,
+      voiceAutoStopSeconds,
       setThreatLimit,
       setRedactionMode,
+      setVoiceAutoStopSeconds,
       loaded,
     }),
-    [threatLimit, redactionMode, setThreatLimit, setRedactionMode, loaded],
+    [threatLimit, redactionMode, voiceAutoStopSeconds, setThreatLimit, setRedactionMode, setVoiceAutoStopSeconds, loaded],
   );
 
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>;
