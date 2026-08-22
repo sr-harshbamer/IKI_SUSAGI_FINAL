@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "name": "Iki",
+    "slug": "iki-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/susagi-icon.png",
+    "splash": { "image": "./assets/susagi-logo.png", "resizeMode": "contain", "backgroundColor": "#FFFFFF" },
+    "assetBundlePatterns": ["**/*", "assets/buzzer.mp3"],
+    "android": { "permissions": ["RECORD_AUDIO"] },
+    "ios": { "supportsTablet": true, "infoPlist": { "NSMicrophoneUsageDescription": "Needed for Voice Guard scam detection" } },
+    "web": { "bundler": "metro" }
+  }
+}

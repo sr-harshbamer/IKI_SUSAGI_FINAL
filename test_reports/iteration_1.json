@@ -1,0 +1,27 @@
+{
+  "summary": "Reviewed the requested Iki mobile source, configuration, assets, and backend CORS/route implementation. Asset files exist and the MP3 has an MPEG audio header, but mobile API configuration and Voice Guard streaming are not production-ready; backend services were unavailable for live API testing.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "CORS middleware", "issue": "allow_origins=['*'] is combined with allow_credentials=True; credentialed browser requests require explicit origins and this configuration is unsafe/incompatible for credentialed clients."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Mobile API/WebSocket connection", "issue": "iki-mobile/.env sets EXPO_PUBLIC_API_URL to http://<YOUR_BACKEND_HOST>:8000, so Insights and both WebSocket flows cannot connect until a real backend URL is supplied.", "affected_selectors": []},
+      {"flow": "Voice Guard recording", "issue": "useVoiceGuard opens /api/ws/call-stream and starts AudioRecorderPlayer, but never reads/sends PCM chunks via ws.send; the backend waits on receive_bytes(), so transcript/risk/freeze updates cannot occur.", "affected_selectors": ["[data-testid=voice-mic-button]"]}
+    ],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/test_reports/iteration_1.json"],
+  "action_items": ["Set EXPO_PUBLIC_API_URL to the deployed backend URL in the mobile build environment.", "Implement audio chunk conversion/streaming from the recorder to the call-stream WebSocket, and verify the backend accepted audio format matches the recorder output.", "Replace wildcard CORS origin with explicit configured origins while retaining allow_credentials=True."],
+  "critical_code_review_comments": ["Voice Guard reports recording as active on WebSocket open even though no audio is sent, making the core realtime voice feature nonfunctional.", "The mobile app's only configured API URL is a literal placeholder; this should fail fast or be supplied through the build environment."],
+  "updated_files": ["/app/test_reports/iteration_1.json"],
+  "success_rate": {"backend": "0% (not executable: service unavailable)", "frontend": "0% (not executable: no mobile runtime; static blockers found)"},
+  "seed_data_creation": "None",
+  "retest_needed": true,
+  "should_call_test_agent_after_fix": true,
+  "context_for_next_testing_agent": "TypeScript had previously been reported passing, but this checkout has no local tsc script/binary. Backend import/runtime testing was not possible because the service was down (and prior context notes vosk is missing). Re-test on a device/emulator after URL and audio streaming fixes.",
+  "rca of the issue": "Voice Guard's start() creates a WebSocket and starts AudioRecorderPlayer but registers a no-op record listener; there is no ws.send(ArrayBuffer) path. The server's /api/ws/call-stream exclusively calls receive_bytes(), so it can never transcribe or score this client stream. The environment issue is direct: .env contains a placeholder host rather than a reachable backend URL."
+}

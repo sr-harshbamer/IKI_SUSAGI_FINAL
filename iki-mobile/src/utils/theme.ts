@@ -1,0 +1,5 @@
+import { StyleSheet } from "react-native";
+
+export const colors = { bg: "#FFFFFF", ink: "#111827", muted: "#64748B", teal: "#0D9488", tealSoft: "#CCFBF1", card: "#F9FAFB", border: "#E2E8F0", danger: "#EF4444", dangerSoft: "#FEE2E2", amber: "#F59E0B", green: "#16A34A" };
+export const THREAT_LIMIT = 70;
+export const styles = StyleSheet.create({ screen: { flex: 1, backgroundColor: colors.bg }, content: { padding: 20, gap: 16 }, card: { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: 18, padding: 18 }, title: { color: colors.ink, fontSize: 30, fontWeight: "700", letterSpacing: -0.5 }, subtitle: { color: colors.muted, fontSize: 15, lineHeight: 22 }, label: { color: colors.muted, fontSize: 11, fontWeight: "700", letterSpacing: 1.2, textTransform: "uppercase" }, button: { alignItems: "center", backgroundColor: colors.teal, borderRadius: 13, padding: 14 }, buttonText: { color: "#FFF", fontWeight: "700", fontSize: 15 } });

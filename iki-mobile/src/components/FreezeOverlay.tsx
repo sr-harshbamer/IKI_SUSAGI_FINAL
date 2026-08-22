@@ -1,0 +1,4 @@
+import React from "react";
+import { StyleSheet, Text, View } from "react-native";
+export default function FreezeOverlay({ visible }: { visible: boolean }) { if (!visible) return null; return <View accessibilityLabel="Protection freeze active" style={s.overlay}><Text style={s.title}>Protection activated</Text><Text style={s.body}>Pause. Do not reply, click, transfer money, or share a code.</Text></View>; }
+const s = StyleSheet.create({ overlay: { position: "absolute", left: 0, right: 0, bottom: 0, top: 0, backgroundColor: "rgba(239,68,68,0.15)", borderWidth: 3, borderColor: "#EF4444", borderRadius: 18, alignItems: "center", justifyContent: "center", padding: 28 }, title: { color: "#991B1B", fontSize: 21, fontWeight: "800" }, body: { color: "#7F1D1D", fontSize: 14, textAlign: "center", marginTop: 8, lineHeight: 21 } });

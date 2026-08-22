@@ -1,0 +1,31 @@
+{
+  "typography": {
+    "heading": "System Sans / Inter / SF Pro",
+    "body": "System Sans / Inter / SF Pro",
+    "weights": [
+      "400",
+      "600",
+      "700"
+    ]
+  },
+  "colors": {
+    "background": "#FFFFFF",
+    "primary_text": "#111827",
+    "teal_accent": "#0D9488",
+    "danger_red": "#EF4444",
+    "freeze_overlay": "rgba(15, 23, 42, 0.85)",
+    "card_bg": "#F9FAFB"
+  },
+  "components": [
+    "RiskVerdictPanel",
+    "MessageList",
+    "ErrorBanner",
+    "FreezeOverlay",
+    "BuzzerAlert"
+  ],
+  "guidelines": [
+    "Use clean minimal Susagi theme with white background, dark-gray text, teal accent (#0D9488).",
+    "Native stack with bottom tab bar (Live, Voice, Insights, About).",
+    "Play buzzer and show warning when scam score >= 70 (THREAT_LIMIT = 70) and keep freeze overlay active."
+  ]
+}

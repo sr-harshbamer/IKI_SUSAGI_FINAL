@@ -1,0 +1,27 @@
+{
+  "summary": "Reviewed the Iki Expo mobile configuration and realtime hooks, validated the bundled buzzer asset, and attempted service smoke checks. The app source and permissions are present, but no backend/frontend services were reachable in this environment and the mobile URL still points to localhost:8000.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "CORS middleware", "issue": "allow_origins=['*'] is combined with allow_credentials=True; credentialed clients need explicit configured origins and wildcard credentials are unsafe/incompatible."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Mobile API/WebSocket connection", "issue": "iki-mobile/.env uses http://127.0.0.1:8000, which is not the configured backend port (8001) and is unreachable from a physical device; Insights and realtime guards cannot connect without a build-time reachable host.", "affected_selectors": ["[data-testid=live-message-input]", "[data-testid=live-send-button]", "[data-testid=voice-mic-button]"]},
+      {"flow": "Voice Guard audio streaming", "issue": "The hook now sends bytes only after fetching the recorder file and strips 44 bytes, but this remains unverified on device and may not produce PCM if the native recorder output is container/codec-specific; backend accepts only PCM bytes for KaldiRecognizer.", "affected_selectors": ["[data-testid=voice-mic-button]"]}
+    ],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/test_reports/iteration_2.json"],
+  "action_items": ["Set EXPO_PUBLIC_API_URL to a reachable backend URL/port for each emulator or device build.", "Replace wildcard CORS origin with explicit configured origins while retaining allow_credentials=True.", "Verify on Android and iOS that recorder output is 16kHz mono PCM before WebSocket send and that transcript/risk updates arrive."],
+  "critical_code_review_comments": ["Mobile API configuration is environment-dependent but the checked-in development value points at an unavailable localhost port, so the primary app flows fail outside a matching local server.", "Voice Guard marks recording active on WebSocket open before proving that binary audio is accepted or transcribed."],
+  "updated_files": ["/app/test_reports/iteration_2.json"],
+  "success_rate": {"backend": "0% (services unavailable for smoke testing)", "frontend": "0% runtime e2e (no Expo runtime available); static configuration/assets checks passed"},
+  "seed_data_creation": "None",
+  "retest_needed": true,
+  "should_call_test_agent_after_fix": true,
+  "context_for_next_testing_agent": "TypeScript was not runnable because mobile node_modules/tsc is absent. app.json declares RECORD_AUDIO and iOS microphone permission; buzzer.mp3 exists with MPEG header. Run Expo device tests with a reachable API URL and live backend.",
+  "rca of the issue": "The mobile client derives HTTP and WebSocket endpoints directly from EXPO_PUBLIC_API_URL. Its checked-in value is 127.0.0.1:8000, while the stated service architecture uses backend 8001; on physical devices localhost resolves to the device itself. The voice backend exclusively consumes receive_bytes(), so successful end-to-end validation requires recorder output conversion to raw 16kHz mono PCM, not merely a file fetch/header strip."
+}
