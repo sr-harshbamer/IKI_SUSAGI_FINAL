@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { SafeAreaView, ScrollView, StyleSheet, Text, View, Pressable, Alert, TextInput } from "react-native";
+import TestAlertModal from "../components/TestAlertModal";
 import { useSettings, RedactionMode } from "../context/SettingsContext";
 import { useWatchlist } from "../context/WatchlistContext";
 import { colors, styles } from "../utils/theme";
@@ -25,6 +26,7 @@ export default function SettingsScreen() {
   const { entries, add, remove } = useWatchlist();
   const [draft, setDraft] = useState(threatLimit);
   const [watchDraft, setWatchDraft] = useState("");
+  const [demoVisible, setDemoVisible] = useState(false);
 
   useEffect(() => {
     if (loaded) setDraft(threatLimit);
@@ -154,12 +156,26 @@ export default function SettingsScreen() {
         </View>
 
         <View style={styles.card}>
+          <Text style={s.heading}>Silent test alert</Text>
+          <Text style={styles.subtitle}>Preview exactly what a real high-risk alert looks and feels like — buzzer, vibration, warning banner, and freeze overlay — without a real scam.</Text>
+          <Pressable
+            testID="settings-run-demo-alert"
+            accessibilityLabel="Run a demo alert"
+            onPress={() => setDemoVisible(true)}
+            style={[styles.button, s.demoBtn]}
+          >
+            <Text style={styles.buttonText}>Run a demo alert</Text>
+          </Pressable>
+        </View>
+
+        <View style={styles.card}>
           <Text style={s.heading}>How the threshold works</Text>
           <Text style={styles.subtitle}>
             Below 30 is Safe (green), 30 to just under your threshold is Suspicious (amber), and reaching your threshold triggers High Risk (red) with the buzzer, haptics, and freeze overlay in both Live Guard and Voice Guard.
           </Text>
         </View>
       </ScrollView>
+      <TestAlertModal visible={demoVisible} onClose={() => setDemoVisible(false)} />
     </SafeAreaView>
   );
 }
@@ -186,6 +202,7 @@ const s = StyleSheet.create({
   segmentText: { color: colors.ink, fontWeight: "700", fontSize: 13 },
   segmentTextActive: { color: "#FFFFFF" },
   modeHint: { color: colors.muted, fontSize: 12, marginTop: 10, lineHeight: 18 },
+  demoBtn: { marginTop: 14, backgroundColor: colors.danger },
   senderRow: { flexDirection: "row", gap: 8, marginTop: 12 },
   senderInput: { flex: 1, minHeight: 44, borderColor: colors.border, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, color: colors.ink, fontSize: 14 },
   addBtn: { paddingHorizontal: 18, borderRadius: 12, backgroundColor: colors.teal, justifyContent: "center" },

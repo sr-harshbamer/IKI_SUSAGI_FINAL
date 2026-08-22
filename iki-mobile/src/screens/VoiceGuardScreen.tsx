@@ -1,5 +1,6 @@
-import React, { useCallback } from "react";
+import React, { useCallback, useState } from "react";
 import { Alert, Pressable, SafeAreaView, ScrollView, Share, StyleSheet, Text, View } from "react-native";
+import * as Clipboard from "expo-clipboard";
 import BuzzerAlert from "../components/BuzzerAlert";
 import ErrorBanner from "../components/ErrorBanner";
 import FreezeOverlay from "../components/FreezeOverlay";
@@ -19,6 +20,7 @@ export default function VoiceGuardScreen() {
 
   const displayTranscript = redactTranscript(voice.transcript, redactionMode);
   const canShare = displayTranscript.trim().length > 0;
+  const [copied, setCopied] = useState(false);
 
   const onBuzzerTrigger = useCallback(() => {
     log({
@@ -32,9 +34,6 @@ export default function VoiceGuardScreen() {
 
   const onShare = useCallback(async () => {
     if (!canShare) return;
-    // Always share the current display string — whatever redaction mode is
-    // active shapes what leaves the device. Keep the header line so the
-    // recipient understands what they're looking at.
     const header = `Iki Voice Guard transcript (redaction: ${redactionMode})`;
     const body = displayTranscript;
     try {
@@ -43,6 +42,17 @@ export default function VoiceGuardScreen() {
       Alert.alert("Couldn't open share sheet", "Try again in a moment or copy the transcript manually.");
     }
   }, [canShare, displayTranscript, redactionMode]);
+
+  const onCopy = useCallback(async () => {
+    if (!canShare) return;
+    try {
+      await Clipboard.setStringAsync(displayTranscript);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      Alert.alert("Couldn't copy", "Clipboard access failed — try again in a moment.");
+    }
+  }, [canShare, displayTranscript]);
 
   return (
     <SafeAreaView style={styles.screen}>
@@ -75,17 +85,28 @@ export default function VoiceGuardScreen() {
           <Text accessibilityLabel="Live transcription" testID="voice-transcript" style={s.transcript}>
             {displayTranscript || "Your transcript will appear here as speech is detected."}
           </Text>
-          <Pressable
-            testID="voice-share-transcript"
-            accessibilityLabel="Share the redacted transcript"
-            onPress={onShare}
-            disabled={!canShare}
-            style={[s.shareBtn, !canShare && s.shareBtnDisabled]}
-          >
-            <Text style={[s.shareBtnText, !canShare && s.shareBtnTextDisabled]}>
-              {canShare ? "Share safe screenshot" : "Nothing to share yet"}
-            </Text>
-          </Pressable>
+          <View style={s.shareRow}>
+            <Pressable
+              testID="voice-share-transcript"
+              accessibilityLabel="Share the redacted transcript"
+              onPress={onShare}
+              disabled={!canShare}
+              style={[s.shareBtn, !canShare && s.shareBtnDisabled]}
+            >
+              <Text style={[s.shareBtnText, !canShare && s.shareBtnTextDisabled]}>
+                {canShare ? "Share safe screenshot" : "Nothing to share yet"}
+              </Text>
+            </Pressable>
+            <Pressable
+              testID="voice-copy-transcript"
+              accessibilityLabel="Copy the redacted transcript"
+              onPress={onCopy}
+              disabled={!canShare}
+              style={[s.copyBtn, !canShare && s.shareBtnDisabled]}
+            >
+              <Text style={[s.copyBtnText, !canShare && s.shareBtnTextDisabled]}>{copied ? "Copied ✓" : "Copy"}</Text>
+            </Pressable>
+          </View>
           {canShare && redactionMode === "off" && (
             <Text style={s.warn}>
               Redaction is off — the shared text may contain raw phone numbers or codes. Turn on Balanced or Strict in Settings first.
@@ -107,9 +128,12 @@ const s = StyleSheet.create({
   transcript: { color: colors.ink, fontSize: 16, lineHeight: 24, marginTop: 12 },
   transcriptHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   redactStatus: { color: colors.muted, fontSize: 11, fontWeight: "700", letterSpacing: 0.5 },
-  shareBtn: { marginTop: 14, borderRadius: 12, paddingVertical: 12, alignItems: "center", backgroundColor: colors.tealSoft, borderWidth: 1, borderColor: colors.teal },
+  shareBtn: { flex: 1, marginTop: 14, borderRadius: 12, paddingVertical: 12, alignItems: "center", backgroundColor: colors.tealSoft, borderWidth: 1, borderColor: colors.teal },
   shareBtnDisabled: { backgroundColor: "#F1F5F9", borderColor: colors.border },
   shareBtnText: { color: colors.teal, fontWeight: "800", fontSize: 14 },
   shareBtnTextDisabled: { color: colors.muted },
+  shareRow: { flexDirection: "row", gap: 8, alignItems: "stretch" },
+  copyBtn: { marginTop: 14, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 18, alignItems: "center", justifyContent: "center", backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: colors.teal },
+  copyBtnText: { color: colors.teal, fontWeight: "800", fontSize: 14 },
   warn: { color: colors.amber, fontSize: 12, fontWeight: "600", marginTop: 8, lineHeight: 18 },
 });

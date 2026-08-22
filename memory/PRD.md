@@ -95,6 +95,17 @@ limit.
   prefixed by an identifying header. Disabled until there's transcript
   to share, and shows an amber warning line if redaction is Off so
   users don't accidentally leak raw numbers.
+- **2026-01** — Copy Transcript: a Copy button sits next to Share in
+  VoiceGuardScreen. Uses `expo-clipboard` `setStringAsync` to copy the
+  redacted transcript, flips to "Copied ✓" for 1.8 s, and shares the
+  same disabled/warning state as Share.
+- **2026-01** — Silent Test Alert: `utils/buzzerFx.ts` extracts the
+  haptics + sound stack into `fireBuzzerFx()`. `BuzzerAlert` and the
+  new `TestAlertModal` both call it so real alerts and previews can
+  never drift out of sync. Settings screen has a "Run a demo alert"
+  button that opens a modal with the same warning banner and freeze
+  overlay a real alert renders; auto-dismisses in 3.5 s and shows a
+  live countdown on the dismiss button.
 - **2026-01** — Weekly Safety Digest: `DigestContext` stores triggered
   events (source, score, category, senderId, buzzer, ts) in
   AsyncStorage, keeps a two-week rolling buffer (max 200 events), and
@@ -116,6 +127,8 @@ limit.
 - [x] Voice transcript redaction (Off / Balanced / Strict)
 - [x] Weekly Safety Digest on Insights
 - [x] Share Safe Screenshot (native share sheet with redacted transcript)
+- [x] Copy Transcript (`expo-clipboard`, "Copied ✓" feedback)
+- [x] Silent Test Alert (Settings-launched modal reusing the real buzzer stack)
 
 ### P1
 - [ ] Pin `numpy` in `/app/backend/requirements.txt` to `>=1.26,<2.0`.
