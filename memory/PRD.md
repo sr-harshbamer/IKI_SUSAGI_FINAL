@@ -4,9 +4,9 @@
 Turn the existing Iki repo (Next.js site + FastAPI backend) into a fully
 functional Expo React-Native app that reproduces the current website
 features (Live Guard, Voice Guard, Insights, About, risk bar, freeze
-overlay, error handling). Add one new feature: a **BuzzerAlert** that plays
-a short buzzer sound and shows a warning banner when the scam score
-reaches the threat limit.
+overlay, error handling). Add a **BuzzerAlert** that plays a short buzzer
+sound and shows a warning banner when the scam score reaches the threat
+limit.
 
 ## Architecture
 
@@ -16,101 +16,123 @@ reaches the threat limit.
 │   └── app/main.py          # ws /ws/live and /api/ws/call-stream
 ├── frontend/                # existing Next.js site (unchanged)
 └── iki-mobile/              # Expo React-Native TypeScript app
-    ├── App.tsx              # wraps Settings + SharedText providers +
-    │                        # ShareIntentGate around AppNavigator
+    ├── App.tsx              # Settings + Watchlist + Digest + SharedText
+    │                        # providers, ShareIntentGate → AppNavigator
     ├── app.json             # RECORD_AUDIO + VIBRATE + NSMicrophoneUsage +
     │                        # iki:// scheme + text/plain SEND intent +
     │                        # expo-share-intent plugin
-    ├── eas.json             # dev-client / preview / production build
-    │                        # profiles for EAS
-    ├── package.json         # expo, expo-av, expo-file-system, expo-haptics,
-    │                        # expo-linking, expo-share-intent,
-    │                        # react-native-live-audio-stream, react-navigation
-    ├── assets/              # susagi-logo.png, susagi-icon.png, buzzer.mp3
+    ├── eas.json             # dev-client / preview / production profiles
+    ├── package.json
+    ├── assets/              # susagi logos + buzzer.mp3
     └── src/
         ├── components/      # BuzzerAlert, ErrorBanner, RiskVerdictPanel,
         │                    # MessageList, FreezeOverlay, ShareIntentGate
-        ├── context/         # SettingsContext (threat limit), SharedTextContext
-        ├── hooks/           # useLiveGuard, useVoiceGuard (Android native
-        │                    # PCM + iOS expo-av fallback)
-        ├── navigation/      # AppNavigator (5-tab bottom bar + deep links)
+        ├── context/         # SettingsContext (threshold + redaction),
+        │                    # WatchlistContext, DigestContext,
+        │                    # SharedTextContext
+        ├── hooks/           # useLiveGuard (senderId-aware), useVoiceGuard
+        │                    # (Android native PCM + iOS expo-av)
+        ├── navigation/      # AppNavigator (5-tab bar + iki:// deep links)
         ├── screens/         # LiveGuard, VoiceGuard, Insights, About,
         │                    # Settings
-        └── utils/           # api, theme
+        └── utils/           # api, theme, redact
 ```
 
 ## User personas
 - Everyday user unsure whether an SMS / DM / voice call is a scam.
-- Wants to tune how aggressive the alarm is.
-- Wants to share suspicious text into Iki from any other app.
+- Wants to tune how aggressive the alarm is per-sender.
+- Wants to see how much Iki is actually protecting them, and share
+  screenshots without leaking secrets.
 
 ## Core requirements (static)
 - Susagi minimal theme (white bg, dark-gray text, teal accent).
 - Bottom-tab navigation: Live · Voice · Insights · About · Settings.
 - Real-time WebSockets to backend for both guards.
-- Buzzer + warning banner + freeze overlay when score ≥ configured
-  threshold (fires **once** per crossing, guarded by `useRef`).
+- Buzzer + warning banner + freeze overlay when score ≥ effective
+  threshold (fires once per crossing, guarded by `useRef`).
 - Haptics fire alongside the buzzer for silent phones.
-- User-tunable threshold persisted in AsyncStorage (range 30–95).
-- OS share sheet + `iki://` deep links route into Live Guard with the
-  incoming text prefilled in the composer.
+- User-tunable threshold persisted in AsyncStorage (30–95).
+- Watchlist contacts: senders you mark as risky get a threshold that's
+  20 points stricter (min 30).
+- Transcript redaction: bleep phone numbers, OTPs, UPIs, cards, CVVs
+  from Voice Guard's live transcript. User-toggleable, default on.
+- Weekly Safety Digest: an in-app rollup of everything Iki alerted on
+  in the last 7 days, top of Insights.
+- Share sheet + `iki://` deep links prefill Live Guard's composer.
 
 ## What's been implemented
-- **2026-01** — Expo project scaffold (`iki-mobile`), Susagi theme,
-  navigation, all screens, hooks, components, buzzer asset, CORS
-  middleware on FastAPI.
-- **2026-01** — Voice Guard rewritten to use `expo-av` LINEAR_PCM WAV
-  recording + `expo-file-system` base64 read + 44-byte header strip so
-  raw 16 kHz mono PCM is streamed over `/api/ws/call-stream`.
-- **2026-01** — Buzzer haptics: `expo-haptics` fires an Error
-  notification + heavy impact pulse alongside the buzzer sound.
-- **2026-01** — Android native PCM path: `react-native-live-audio-stream`
-  is lazy-required in `useVoiceGuard`; when a dev client is present the
-  hook uses it, otherwise it falls back to expo-av. `eas.json` ships with
-  a `development` profile for dev-client builds.
-- **2026-01** — Configurable threshold: `SettingsContext` persists
-  `threatLimit` (30–95) in AsyncStorage. New Settings tab exposes ±5
-  steppers, preset chips (50/60/70/80/90), and a reset-to-default action.
-  `BuzzerAlert`, `RiskVerdictPanel`, `LiveGuardScreen`, and
-  `VoiceGuardScreen` all read `threatLimit` from context.
-- **2026-01** — Share to Iki: `iki://` scheme + `text/plain` SEND intent
-  filter in `app.json`, `expo-share-intent` plugin registered.
-  `ShareIntentGate` (`src/components/ShareIntentGate.tsx`) lazily requires
-  `expo-share-intent` (so Expo Go doesn't crash) and layers `expo-linking`
-  URL parsing on top. Any incoming text lands in `SharedTextContext` and
-  Live Guard's composer prefills on mount.
+- **2026-01** — Expo scaffold, Susagi theme, navigation, all screens,
+  hooks, components, buzzer asset, CORS on FastAPI backend.
+- **2026-01** — Raw PCM streaming (iOS via expo-av LINEAR_PCM + header
+  strip; Android dev client via react-native-live-audio-stream lazy
+  require).
+- **2026-01** — Buzzer + haptics (`expo-haptics` Error notification +
+  heavy impact pulse alongside sound).
+- **2026-01** — Configurable threshold: `SettingsContext` with ±5
+  steppers, presets 50/60/70/80/90, reset-to-default, persisted.
+- **2026-01** — Share to Iki: `iki://` URL scheme + `text/plain`
+  SEND intent filter + `expo-share-intent` plugin +
+  `ShareIntentGate` bridge component.
+- **2026-01** — Watchlist Contacts: `WatchlistContext` (AsyncStorage-
+  backed sender list), `effectiveThreshold(base, sender)` computes a
+  20-point stricter cap when watched. Live Guard exposes a sender
+  input + one-tap Watch toggle; the risk panel shows a `Watchlist`
+  badge and adjusted threshold; `BuzzerAlert` accepts a per-instance
+  threshold override.
+- **2026-01** — Voice transcript redaction: `utils/redact.ts` regex
+  set covering cards, UPIs, phones, OTPs, IBANs, CVVs. `SettingsContext`
+  adds a `redactTranscript` toggle (default on) with an in-Settings
+  Switch. VoiceGuardScreen renders `redactTranscript(voice.transcript)`
+  when enabled and shows a redaction status hint.
+- **2026-01** — Weekly Safety Digest: `DigestContext` stores triggered
+  events (source, score, category, senderId, buzzer, ts) in
+  AsyncStorage, keeps a two-week rolling buffer (max 200 events), and
+  exposes `weekSummary()`. Live Guard + Voice Guard call `log(...)`
+  from their `BuzzerAlert onTrigger` handler. InsightsScreen shows a
+  Weekly Digest card at the top with total alerts, buzzers fired, top
+  score, top categories, and per-source split.
 
 ## Prioritized backlog
 
 ### P0 — done
 - [x] Buzzer + warning banner + freeze overlay at score ≥ threshold
 - [x] Live Guard WS parity with website
-- [x] Voice Guard streams raw PCM (iOS + Android dev client)
-- [x] Configurable threshold with persistent storage
+- [x] Voice Guard raw PCM (iOS + Android dev client)
+- [x] Configurable threshold with persistence
 - [x] Haptics alongside buzzer
 - [x] OS share sheet + deep link into Live Guard
+- [x] Watchlist Contacts with per-sender stricter threshold
+- [x] Voice transcript redaction (toggleable)
+- [x] Weekly Safety Digest on Insights
 
 ### P1
 - [ ] Pin `numpy` in `/app/backend/requirements.txt` to `>=1.26,<2.0`.
-- [ ] Automated Detox / Maestro flow that flips the threshold, injects a
-  synthetic high-score message, and asserts the banner + freeze overlay
-  render together.
-- [ ] Native iOS Share Extension polish (icon, group identifier).
+- [ ] Automated Detox / Maestro flow: change threshold, add a sender to
+  watchlist, send a synthetic high-score message, assert banner + freeze
+  render together; toggle redaction, assert transcript bleeps update.
+- [ ] Digest push notification once per week via `expo-notifications`.
 
 ### P2
-- [ ] Offline history cache via `AsyncStorage` on Insights.
-- [ ] Multi-preset threshold profiles (Family / Solo / Aggressive).
-- [ ] Localised copy for high-priority markets.
-
-## Next tasks
-1. User configures `EXPO_PUBLIC_API_URL` to their LAN backend host.
-2. iOS or Expo Go smoke test: Live Guard buzzer + banner + freeze at
-   score ≥ configured threshold; deep link `iki://live?text=...` prefills.
-3. Android dev client build via `eas build --profile development
-   --platform android` to unlock native PCM streaming and the system
-   share sheet.
+- [ ] Native iOS Share Extension polish (icon, group identifier).
+- [ ] Multi-preset threshold profiles (Family / Solo / Aggressive) that
+  layer over the watchlist rule.
+- [ ] Export digest as PDF / share-sheet payload.
 
 ## Testing status
 - TypeScript project compiles clean (`tsc --noEmit`).
-- Live end-to-end runtime testing deferred — mobile needs to run on the
-  user's own device/Simulator against their LAN backend.
+- Redaction regex smoke-tested against OTP, phone, UPI, card+CVV, and
+  benign strings — all bleeped correctly, benign text untouched.
+- Live end-to-end runtime testing deferred to user's own device.
+
+## Next tasks
+1. User configures `EXPO_PUBLIC_API_URL` to their LAN backend host.
+2. iOS or Expo Go smoke test:
+   - Add a sender to the watchlist in Settings, send a message from
+     Live Guard with that sender, confirm the banner + freeze fire at a
+     lower score.
+   - Toggle redaction off, speak in Voice Guard, confirm the transcript
+     shows raw numbers; toggle back on, confirm bleeps return.
+   - Trigger a couple of alerts, then open Insights and confirm the
+     Weekly Digest card populated.
+3. `eas build --profile development --platform android` to unlock the
+   native PCM path and the system share sheet.

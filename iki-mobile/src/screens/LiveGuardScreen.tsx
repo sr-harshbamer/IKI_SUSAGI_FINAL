@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import BuzzerAlert from "../components/BuzzerAlert";
 import ErrorBanner from "../components/ErrorBanner";
@@ -6,18 +6,26 @@ import FreezeOverlay from "../components/FreezeOverlay";
 import MessageList from "../components/MessageList";
 import RiskVerdictPanel from "../components/RiskVerdictPanel";
 import useLiveGuard from "../hooks/useLiveGuard";
+import { useDigest } from "../context/DigestContext";
 import { useSettings } from "../context/SettingsContext";
 import { useSharedText } from "../context/SharedTextContext";
+import { useWatchlist } from "../context/WatchlistContext";
 import { colors, styles } from "../utils/theme";
 
+const DEFAULT_SENDER = "live-mobile";
+
 export default function LiveGuardScreen() {
-  const live = useLiveGuard();
+  const [senderId, setSenderId] = useState(DEFAULT_SENDER);
+  const live = useLiveGuard(senderId);
   const { threatLimit } = useSettings();
+  const { isWatched, toggle, effectiveThreshold } = useWatchlist();
   const { sharedText, consume } = useSharedText();
+  const { log } = useDigest();
   const [draft, setDraft] = useState("");
 
-  // If another app shared text into Iki (SEND intent → Live Guard),
-  // prefill the composer so the user can review before dispatching.
+  const watched = isWatched(senderId);
+  const effective = effectiveThreshold(threatLimit, senderId);
+
   useEffect(() => {
     if (sharedText) {
       setDraft(sharedText);
@@ -32,6 +40,10 @@ export default function LiveGuardScreen() {
     }
   };
 
+  const onBuzzerTrigger = useCallback(() => {
+    log({ source: "live", score: live.score, category: live.category, senderId, buzzer: true });
+  }, [log, live.score, live.category, senderId]);
+
   return (
     <SafeAreaView style={styles.screen}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
@@ -43,6 +55,36 @@ export default function LiveGuardScreen() {
             {live.connected ? "● Live connection open" : "○ Connecting…"}
           </Text>
           {live.error && <ErrorBanner message={live.error} />}
+
+          <View style={styles.card}>
+            <Text style={styles.label}>Sender</Text>
+            <View style={s.senderRow}>
+              <TextInput
+                testID="live-sender-input"
+                accessibilityLabel="Sender identifier"
+                value={senderId}
+                onChangeText={setSenderId}
+                autoCapitalize="none"
+                placeholder="e.g., +919000000000 or unknown"
+                placeholderTextColor={colors.muted}
+                style={s.senderInput}
+              />
+              <Pressable
+                testID="live-watchlist-toggle"
+                accessibilityLabel={watched ? "Remove from watchlist" : "Add to watchlist"}
+                onPress={() => toggle(senderId)}
+                style={[s.watchBtn, watched ? s.watchOn : s.watchOff]}
+              >
+                <Text style={watched ? s.watchOnText : s.watchOffText}>{watched ? "★ Watched" : "☆ Watch"}</Text>
+              </Pressable>
+            </View>
+            {watched && (
+              <Text style={s.senderNote}>
+                Stricter alerts on. Threshold lowered from {threatLimit} to {effective}.
+              </Text>
+            )}
+          </View>
+
           <View style={[styles.card, { position: "relative" }]}>
             <View style={s.head}>
               <View>
@@ -71,10 +113,16 @@ export default function LiveGuardScreen() {
                 <Text style={styles.buttonText}>Send</Text>
               </Pressable>
             </View>
-            <FreezeOverlay visible={live.score >= threatLimit} />
+            <FreezeOverlay visible={live.score >= effective} />
           </View>
-          <BuzzerAlert score={live.score} />
-          <RiskVerdictPanel score={live.score} level={live.level} category={live.category} />
+          <BuzzerAlert score={live.score} threshold={effective} onTrigger={onBuzzerTrigger} />
+          <RiskVerdictPanel
+            score={live.score}
+            level={live.level}
+            category={live.category}
+            threshold={effective}
+            badge={watched ? "Watchlist" : undefined}
+          />
           {live.escalated && <ErrorBanner warning message={live.escalationMessage || "Protection activated automatically."} />}
         </ScrollView>
       </KeyboardAvoidingView>
@@ -88,4 +136,12 @@ const s = StyleSheet.create({
   link: { color: colors.teal, fontWeight: "700" },
   composer: { flexDirection: "row", gap: 8, marginTop: 14 },
   input: { flex: 1, minHeight: 48, borderColor: colors.border, borderWidth: 1, borderRadius: 13, paddingHorizontal: 13, paddingVertical: 10, color: colors.ink },
+  senderRow: { flexDirection: "row", gap: 8, marginTop: 8 },
+  senderInput: { flex: 1, minHeight: 44, borderColor: colors.border, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, color: colors.ink, fontSize: 14 },
+  watchBtn: { paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12, borderWidth: 1, justifyContent: "center" },
+  watchOn: { backgroundColor: colors.dangerSoft, borderColor: colors.danger },
+  watchOff: { backgroundColor: "#FFFFFF", borderColor: colors.border },
+  watchOnText: { color: colors.danger, fontWeight: "800", fontSize: 13 },
+  watchOffText: { color: colors.muted, fontWeight: "700", fontSize: 13 },
+  senderNote: { color: colors.danger, fontSize: 12, fontWeight: "600", marginTop: 8 },
 });
