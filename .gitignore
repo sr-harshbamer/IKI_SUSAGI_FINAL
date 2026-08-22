@@ -46,3 +46,9 @@ android/.idea/
 android/*.iml
 apk_download/
 frontend/tsconfig.tsbuildinfo
+.env.*
+*.env
+credentials.json
+*.pem
+*.key
+.credentials
